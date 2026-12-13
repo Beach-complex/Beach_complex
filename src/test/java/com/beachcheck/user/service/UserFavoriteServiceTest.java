@@ -146,52 +146,32 @@ class UserFavoriteServiceTest {
     assertThat(beachIdCaptor.getValue()).isEqualTo(beachId);
   }
 
-  // ========== P1 권장 테스트: toggleFavorite 엣지 케이스 ==========
-
-  /**
-   * TC-S05: toggleFavorite - 추가 케이스 Why: 찜하지 않은 상태에서 toggle 시 추가되는지 검증 Policy:
-   * existsByUserIdAndBeachId = false → addFavorite 호출 → true 반환 Contract(Input): 찜하지 않은 beachId
-   * Contract(Output): true (추가됨)
-   */
   @Test
-  @DisplayName("TC-S05: toggleFavorite - 찜하지 않은 상태에서 추가")
+  @DisplayName("TC-S05: 토글로 찜을 추가할 때 찜 상태를 한 번만 조회한다")
   void toggleFavorite_찜안함_추가성공() {
-    // Given - 찜하지 않은 상태
-    given(favoriteRepository.existsByUserIdAndBeachId(testUser.getId(), beachId)).willReturn(false);
+    given(favoriteRepository.findByUserIdAndBeachId(testUser.getId(), beachId))
+        .willReturn(Optional.empty());
     given(beachRepository.findById(beachId)).willReturn(Optional.of(testBeach));
-    given(favoriteRepository.save(any(UserFavorite.class)))
-        .willAnswer(invocation -> invocation.getArgument(0));
 
-    // When
-    boolean result = favoriteService.toggleFavorite(testUser, beachId);
+    assertThat(favoriteService.toggleFavorite(testUser, beachId)).isTrue();
 
-    // Then - 추가되어 true 반환
-    assertThat(result).isTrue();
-
-    // Then - 핵심 동작: 저장이 수행되었는지 검증
+    then(favoriteRepository).should().findByUserIdAndBeachId(testUser.getId(), beachId);
     then(favoriteRepository).should().save(any(UserFavorite.class));
-    then(favoriteRepository).should(never()).deleteByUserIdAndBeachId(any(), any());
+    then(favoriteRepository).shouldHaveNoMoreInteractions();
   }
 
-  /**
-   * TC-S06: toggleFavorite - 제거 케이스 Why: 이미 찜한 상태에서 toggle 시 제거되는지 검증 Policy:
-   * existsByUserIdAndBeachId = true → removeFavorite 호출 → false 반환 Contract(Input): 이미 찜한 beachId
-   * Contract(Output): false (제거됨)
-   */
   @Test
-  @DisplayName("TC-S06: toggleFavorite - 이미 찜한 상태에서 제거")
+  @DisplayName("TC-S06: 토글로 찜을 제거할 때 조회한 엔티티를 그대로 삭제한다")
   void toggleFavorite_찜함_제거성공() {
-    // Given - 이미 찜한 상태
-    given(favoriteRepository.existsByUserIdAndBeachId(testUser.getId(), beachId)).willReturn(true);
+    UserFavorite existing = new UserFavorite(testUser, testBeach);
+    given(favoriteRepository.findByUserIdAndBeachId(testUser.getId(), beachId))
+        .willReturn(Optional.of(existing));
 
-    // When
-    boolean result = favoriteService.toggleFavorite(testUser, beachId);
+    assertThat(favoriteService.toggleFavorite(testUser, beachId)).isFalse();
 
-    // Then - 제거되어 false 반환
-    assertThat(result).isFalse();
-
-    // Then - 핵심 동작: 삭제가 수행되었는지 검증
-    then(favoriteRepository).should().deleteByUserIdAndBeachId(testUser.getId(), beachId);
-    then(favoriteRepository).should(never()).save(any());
+    then(favoriteRepository).should().findByUserIdAndBeachId(testUser.getId(), beachId);
+    then(favoriteRepository).should().delete(existing);
+    then(favoriteRepository).shouldHaveNoMoreInteractions();
+    then(beachRepository).shouldHaveNoInteractions();
   }
 }

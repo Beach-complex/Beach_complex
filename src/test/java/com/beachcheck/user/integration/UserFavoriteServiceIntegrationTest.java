@@ -260,7 +260,7 @@ class UserFavoriteServiceIntegrationTest extends IntegrationTest {
   /**
    * Why: 토글 기능으로 찜 추가가 제대로 동작하는지 검증
    *
-   * <p>Policy: 찜하지 않은 상태에서 토글 시 addFavorite 호출, DB 저장 확인
+   * <p>Policy: 찜하지 않은 상태에서 토글 시 DB 저장 확인
    *
    * <p>Contract(Input): 찜하지 않은 상태의 user, beachId
    *
@@ -283,7 +283,7 @@ class UserFavoriteServiceIntegrationTest extends IntegrationTest {
   /**
    * Why: 토글 기능으로 찜 제거가 제대로 동작하는지 검증
    *
-   * <p>Policy: 이미 찜한 상태에서 토글 시 removeFavorite 호출, DB 삭제 확인
+   * <p>Policy: 이미 찜한 상태에서 토글 시 DB 삭제 확인
    *
    * <p>Contract(Input): 이미 찜한 상태의 user, beachId
    *
@@ -371,6 +371,22 @@ class UserFavoriteServiceIntegrationTest extends IntegrationTest {
         .isEqualTo("user2_cached_data");
   }
 
+  @Test
+  @DisplayName("연속 토글은 같은 해변을 찜한 다른 사용자의 행을 유지한다")
+  void toggleFavorite_onlyChangesCurrentUser() {
+    UUID beachId = beach1.getId();
+    favoriteService.addFavorite(user2, beachId);
+
+    assertThat(favoriteService.toggleFavorite(user1, beachId)).isTrue();
+    favoriteRepository.flush();
+    assertThat(favoriteService.isFavorite(user1, beachId)).isTrue();
+
+    assertThat(favoriteService.toggleFavorite(user1, beachId)).isFalse();
+    favoriteRepository.flush();
+    assertThat(favoriteService.isFavorite(user1, beachId)).isFalse();
+    assertThat(favoriteService.isFavorite(user2, beachId)).isTrue();
+  }
+
   /**
    * Why: 토글 기능 사용 시 @CacheEvict가 제대로 동작하여 캐시가 무효화되는지 검증
    *
@@ -379,9 +395,6 @@ class UserFavoriteServiceIntegrationTest extends IntegrationTest {
    * <p>Contract(Input): 캐시에 데이터가 있는 상태에서 토글 실행
    *
    * <p>Contract(Output): 캐시가 무효화되고, 재조회 시 DB에서 최신 데이터 가져옴
-   *
-   * <p>Note: toggleFavorite()는 내부적으로 addFavorite() 또는 removeFavorite()를 호출하므로 Spring AOP 프록시를
-   * 통한 @CacheEvict 동작 검증이 필요
    */
   @Test
   @DisplayName("P1-05: 토글 후 캐시 무효화")
@@ -415,8 +428,6 @@ class UserFavoriteServiceIntegrationTest extends IntegrationTest {
    * <p>Contract(Input): 캐시에 데이터가 있는 상태에서 직접 addFavorite() 호출
    *
    * <p>Contract(Output): 캐시가 무효화됨
-   *
-   * <p>Note: P1-05(toggleFavorite)와 달리 외부 호출이므로 AOP 프록시가 정상 작동함을 검증하는 비교 테스트
    */
   @Test
   @DisplayName("P1-06: 직접 addFavorite 호출 시에도 캐시 무효화")
