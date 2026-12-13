@@ -9,9 +9,13 @@ import static org.mockito.Mockito.verify;
 import com.beachcheck.support.fixture.UserTestFixtures;
 import com.beachcheck.user.domain.User;
 import com.beachcheck.user.repository.UserRepository;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Date;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -50,6 +54,53 @@ class JwtAuthenticationFilterTest {
   }
 
   @Nested
+  @DisplayName("실제 JWT 검증 실패 시 인증 없이 체인을 계속 진행한다")
+  class RejectedTokens {
+
+    private final String secret = "0123456789abcdef0123456789abcdef";
+
+    @Test
+    void rejectsInvalidCredentialsBeforeUserLookup() throws Exception {
+      JwtProperties properties = new JwtProperties();
+      properties.setSecret(secret);
+      properties.setRefreshTokenExpiration(60_000L);
+      JwtUtils tokens = new JwtUtils(properties);
+      filter = new JwtAuthenticationFilter(tokens, userRepository);
+      User user = UserTestFixtures.createUser("jwt-filter@example.com");
+      String subject = user.getId().toString();
+      Date expiry = new Date(System.currentTimeMillis() + 60_000L);
+
+      assertUnauthenticated(tokens.generateRefreshToken(user));
+      assertUnauthenticated(signedToken(subject, new Date(0), secret));
+      assertUnauthenticated(signedToken(subject, expiry, secret + "other"));
+      assertUnauthenticated(signedToken("invalid-id", expiry, secret));
+      assertUnauthenticated("malformed");
+      verify(userRepository, never()).findById(org.mockito.ArgumentMatchers.any());
+    }
+
+    private String signedToken(String subject, Date expiration, String signingKey) {
+      return Jwts.builder()
+          .subject(subject)
+          .claim("type", "access")
+          .expiration(expiration)
+          .signWith(Keys.hmacShaKeyFor(signingKey.getBytes(StandardCharsets.UTF_8)))
+          .compact();
+    }
+
+    private void assertUnauthenticated(String token) throws Exception {
+      MockHttpServletRequest request = new MockHttpServletRequest();
+      request.addHeader("Authorization", "Bearer " + token);
+      MdcSnapshotChain chain = new MdcSnapshotChain();
+
+      filter.doFilter(request, new MockHttpServletResponse(), chain);
+
+      assertThat(chain.invoked).isTrue();
+      assertThat(chain.userIdDuringChain).isNull();
+      assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+    }
+  }
+
+  @Nested
   @DisplayName("인증 성공")
   class AuthenticationSucceeds {
 
@@ -61,9 +112,7 @@ class JwtAuthenticationFilterTest {
       User user = UserTestFixtures.createUser("jwt-mdc@example.com");
       user.setId(userId);
 
-      given(jwtUtils.validateToken(VALID_JWT)).willReturn(true);
-      given(jwtUtils.isAccessToken(VALID_JWT)).willReturn(true);
-      given(jwtUtils.getUserIdFromToken(VALID_JWT)).willReturn(userId);
+      given(jwtUtils.parseAccessTokenUserId(VALID_JWT)).willReturn(Optional.of(userId));
       given(userRepository.findById(userId)).willReturn(Optional.of(user));
       newFilter();
 
@@ -76,6 +125,9 @@ class JwtAuthenticationFilterTest {
       filter.doFilter(request, response, chain);
 
       // then
+      verify(jwtUtils).parseAccessTokenUserId(VALID_JWT);
+      assertThat(SecurityContextHolder.getContext().getAuthentication().getPrincipal())
+          .isSameAs(user);
       assertThat(chain.userIdDuringChain).isEqualTo(userId.toString());
       assertThat(MDC.get(MDC_KEY)).isNull();
     }
@@ -84,6 +136,25 @@ class JwtAuthenticationFilterTest {
   @Nested
   @DisplayName("인증 미수행 / 실패 시 MDC 무변경")
   class NoAuthentication {
+
+    @Test
+    @DisplayName("토큰이 유효해도 사용자가 없으면 인증 없이 체인을 계속 진행한다")
+    void missingUserDoesNotAuthenticate() throws Exception {
+      UUID userId = UUID.randomUUID();
+      given(jwtUtils.parseAccessTokenUserId(VALID_JWT)).willReturn(Optional.of(userId));
+      given(userRepository.findById(userId)).willReturn(Optional.empty());
+      newFilter();
+      MockHttpServletRequest request = new MockHttpServletRequest();
+      request.addHeader("Authorization", "Bearer " + VALID_JWT);
+      MdcSnapshotChain chain = new MdcSnapshotChain();
+
+      filter.doFilter(request, new MockHttpServletResponse(), chain);
+
+      verify(userRepository).findById(userId);
+      assertThat(chain.invoked).isTrue();
+      assertThat(chain.userIdDuringChain).isNull();
+      assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+    }
 
     @Test
     @DisplayName("Authorization 헤더가 없으면 MDC에 userId가 박히지 않고 종료 후에도 비어있다")
@@ -107,7 +178,7 @@ class JwtAuthenticationFilterTest {
     @DisplayName("JWT 검증이 실패하면 MDC에 userId가 박히지 않고, 체인은 계속 진행된다")
     void givenInvalidJwt_whenFilter_thenMdcUntouchedAndChainProceeds() throws Exception {
       // given
-      given(jwtUtils.validateToken(VALID_JWT)).willReturn(false);
+      given(jwtUtils.parseAccessTokenUserId(VALID_JWT)).willReturn(Optional.empty());
       newFilter();
 
       MockHttpServletRequest request = new MockHttpServletRequest();
@@ -161,9 +232,7 @@ class JwtAuthenticationFilterTest {
       User user = UserTestFixtures.createUser("cleanup@example.com");
       user.setId(userId);
 
-      given(jwtUtils.validateToken(VALID_JWT)).willReturn(true);
-      given(jwtUtils.isAccessToken(VALID_JWT)).willReturn(true);
-      given(jwtUtils.getUserIdFromToken(VALID_JWT)).willReturn(userId);
+      given(jwtUtils.parseAccessTokenUserId(VALID_JWT)).willReturn(Optional.of(userId));
       given(userRepository.findById(userId)).willReturn(Optional.of(user));
       newFilter();
 

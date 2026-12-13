@@ -9,6 +9,7 @@ import io.jsonwebtoken.UnsupportedJwtException;
 import io.jsonwebtoken.security.Keys;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.Optional;
 import java.util.UUID;
 import javax.crypto.SecretKey;
 import org.slf4j.Logger;
@@ -58,45 +59,30 @@ public class JwtUtils {
         .compact();
   }
 
-  public UUID getUserIdFromToken(String token) {
-    Claims claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
-
-    return UUID.fromString(claims.getSubject());
-  }
-
-  public boolean validateToken(String token) {
+  public Optional<UUID> parseAccessTokenUserId(String token) {
+    Claims claims;
     try {
-      Jwts.parser().verifyWith(key).build().parseSignedClaims(token);
-      return true;
+      claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
     } catch (SecurityException | MalformedJwtException e) {
-      // Invalid JWT signature
       log.info("Invalid JWT signature: {}", e.getMessage());
+      return Optional.empty();
     } catch (ExpiredJwtException e) {
-      // Expired JWT token
       log.info("Expired token: {}", e.getMessage());
+      return Optional.empty();
     } catch (UnsupportedJwtException e) {
-      // Unsupported JWT token
       log.info("Unsupported token: {}", e.getMessage());
+      return Optional.empty();
     } catch (IllegalArgumentException e) {
-      // JWT claims string is empty
       log.info("JWT claims string is empty: {}", e.getMessage());
+      return Optional.empty();
     }
-    return false;
-  }
 
-  public boolean isAccessToken(String token) {
-    try {
-      Claims claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
-      String tokenType = claims.get("type", String.class);
-      // Backward compatibility: tokens without "type" are treated as access tokens.
-      return tokenType == null || "access".equals(tokenType);
-    } catch (SecurityException
-        | MalformedJwtException
-        | ExpiredJwtException
-        | UnsupportedJwtException
-        | IllegalArgumentException e) {
-      return false;
+    String tokenType = claims.get("type", String.class);
+    // Backward compatibility: tokens without "type" are treated as access tokens.
+    if (tokenType != null && !"access".equals(tokenType)) {
+      return Optional.empty();
     }
+    return Optional.of(UUID.fromString(claims.getSubject()));
   }
 
   public long getAccessTokenExpiration() {

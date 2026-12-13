@@ -35,25 +35,23 @@ class JwtUtilsTest {
 
   @Test
   @DisplayName("access token은 인증 토큰으로 허용된다")
-  void accessToken_isAccessToken_true() {
+  void accessToken_returnsUserId() {
     String accessToken = jwtUtils.generateAccessToken(user);
 
-    assertThat(jwtUtils.validateToken(accessToken)).isTrue();
-    assertThat(jwtUtils.isAccessToken(accessToken)).isTrue();
+    assertThat(jwtUtils.parseAccessTokenUserId(accessToken)).contains(user.getId());
   }
 
   @Test
   @DisplayName("refresh token은 인증 토큰으로 허용되지 않는다")
-  void refreshToken_isAccessToken_false() {
+  void refreshToken_returnsEmpty() {
     String refreshToken = jwtUtils.generateRefreshToken(user);
 
-    assertThat(jwtUtils.validateToken(refreshToken)).isTrue();
-    assertThat(jwtUtils.isAccessToken(refreshToken)).isFalse();
+    assertThat(jwtUtils.parseAccessTokenUserId(refreshToken)).isEmpty();
   }
 
   @Test
   @DisplayName("type 클레임이 없는 레거시 토큰은 access로 간주한다")
-  void legacyTokenWithoutType_isAccessToken_true() {
+  void legacyTokenWithoutType_returnsUserId() {
     Date now = new Date();
     Date expiry = new Date(now.getTime() + 60_000L);
     String legacyToken =
@@ -66,7 +64,6 @@ class JwtUtilsTest {
             .signWith(Keys.hmacShaKeyFor(TEST_JWT_SIGNING_KEY.getBytes(StandardCharsets.UTF_8)))
             .compact();
 
-    assertThat(jwtUtils.validateToken(legacyToken)).isTrue();
-    assertThat(jwtUtils.isAccessToken(legacyToken)).isTrue();
+    assertThat(jwtUtils.parseAccessTokenUserId(legacyToken)).contains(user.getId());
   }
 }
