@@ -41,6 +41,10 @@ public class UserFavoriteService {
       throw new IllegalStateException("이미 찜한 해수욕장입니다.");
     }
 
+    return saveFavorite(user, beachId);
+  }
+
+  private UserFavorite saveFavorite(User user, UUID beachId) {
     Beach beach =
         beachRepository
             .findById(beachId)
@@ -63,19 +67,15 @@ public class UserFavoriteService {
   @Transactional
   @CacheEvict(value = "beachSummaries", key = "'user:' + #user.id")
   public boolean toggleFavorite(User user, UUID beachId) {
-    if (favoriteRepository.existsByUserIdAndBeachId(user.getId(), beachId)) {
-      removeFavorite(user, beachId);
-      return false; // 제거됨
-    } else {
-      try {
-        addFavorite(user, beachId);
-        return true; // 추가됨
-      } catch (IllegalStateException e) {
-        // pre-check에서 중복 감지된 경우 (이미 찜한 상태로 간주)
-        // 주의: DB 레벨 동시성 충돌(DataIntegrityViolationException)은 GlobalExceptionHandler에서 처리
-        return true;
-      }
+    var existing = favoriteRepository.findByUserIdAndBeachId(user.getId(), beachId);
+    if (existing.isPresent()) {
+      favoriteRepository.delete(existing.get());
+      return false;
     }
+
+    // 동시 추가 충돌은 단독 추가와 동일하게 DB의 uk_user_beach 제약으로 처리한다.
+    saveFavorite(user, beachId);
+    return true;
   }
 
   /** 사용자의 찜 목록 조회 */
