@@ -9,9 +9,13 @@ import static org.mockito.Mockito.verify;
 import com.beachcheck.support.fixture.UserTestFixtures;
 import com.beachcheck.user.domain.User;
 import com.beachcheck.user.repository.UserRepository;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Date;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -47,6 +51,53 @@ class JwtAuthenticationFilterTest {
 
   private void newFilter() {
     filter = new JwtAuthenticationFilter(jwtUtils, userRepository);
+  }
+
+  @Nested
+  @DisplayName("실제 JWT 검증 실패 시 인증 없이 체인을 계속 진행한다")
+  class RejectedTokens {
+
+    private final String secret = "0123456789abcdef0123456789abcdef";
+
+    @Test
+    void rejectsInvalidCredentialsBeforeUserLookup() throws Exception {
+      JwtProperties properties = new JwtProperties();
+      properties.setSecret(secret);
+      properties.setRefreshTokenExpiration(60_000L);
+      JwtUtils tokens = new JwtUtils(properties);
+      filter = new JwtAuthenticationFilter(tokens, userRepository);
+      User user = UserTestFixtures.createUser("jwt-filter@example.com");
+      String subject = user.getId().toString();
+      Date expiry = new Date(System.currentTimeMillis() + 60_000L);
+
+      assertUnauthenticated(tokens.generateRefreshToken(user));
+      assertUnauthenticated(signedToken(subject, new Date(0), secret));
+      assertUnauthenticated(signedToken(subject, expiry, secret + "other"));
+      assertUnauthenticated(signedToken("invalid-id", expiry, secret));
+      assertUnauthenticated("malformed");
+      verify(userRepository, never()).findById(org.mockito.ArgumentMatchers.any());
+    }
+
+    private String signedToken(String subject, Date expiration, String signingKey) {
+      return Jwts.builder()
+          .subject(subject)
+          .claim("type", "access")
+          .expiration(expiration)
+          .signWith(Keys.hmacShaKeyFor(signingKey.getBytes(StandardCharsets.UTF_8)))
+          .compact();
+    }
+
+    private void assertUnauthenticated(String token) throws Exception {
+      MockHttpServletRequest request = new MockHttpServletRequest();
+      request.addHeader("Authorization", "Bearer " + token);
+      MdcSnapshotChain chain = new MdcSnapshotChain();
+
+      filter.doFilter(request, new MockHttpServletResponse(), chain);
+
+      assertThat(chain.invoked).isTrue();
+      assertThat(chain.userIdDuringChain).isNull();
+      assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+    }
   }
 
   @Nested
