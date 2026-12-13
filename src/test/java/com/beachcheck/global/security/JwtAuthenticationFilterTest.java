@@ -125,6 +125,9 @@ class JwtAuthenticationFilterTest {
       filter.doFilter(request, response, chain);
 
       // then
+      verify(jwtUtils).parseAccessTokenUserId(VALID_JWT);
+      assertThat(SecurityContextHolder.getContext().getAuthentication().getPrincipal())
+          .isSameAs(user);
       assertThat(chain.userIdDuringChain).isEqualTo(userId.toString());
       assertThat(MDC.get(MDC_KEY)).isNull();
     }
@@ -133,6 +136,25 @@ class JwtAuthenticationFilterTest {
   @Nested
   @DisplayName("인증 미수행 / 실패 시 MDC 무변경")
   class NoAuthentication {
+
+    @Test
+    @DisplayName("토큰이 유효해도 사용자가 없으면 인증 없이 체인을 계속 진행한다")
+    void missingUserDoesNotAuthenticate() throws Exception {
+      UUID userId = UUID.randomUUID();
+      given(jwtUtils.parseAccessTokenUserId(VALID_JWT)).willReturn(Optional.of(userId));
+      given(userRepository.findById(userId)).willReturn(Optional.empty());
+      newFilter();
+      MockHttpServletRequest request = new MockHttpServletRequest();
+      request.addHeader("Authorization", "Bearer " + VALID_JWT);
+      MdcSnapshotChain chain = new MdcSnapshotChain();
+
+      filter.doFilter(request, new MockHttpServletResponse(), chain);
+
+      verify(userRepository).findById(userId);
+      assertThat(chain.invoked).isTrue();
+      assertThat(chain.userIdDuringChain).isNull();
+      assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+    }
 
     @Test
     @DisplayName("Authorization 헤더가 없으면 MDC에 userId가 박히지 않고 종료 후에도 비어있다")
