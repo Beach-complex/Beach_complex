@@ -6,6 +6,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.MDC;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -55,8 +56,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     try {
       String jwt = getJwtFromRequest(request);
 
-      if (StringUtils.hasText(jwt) && jwtUtils.validateToken(jwt) && jwtUtils.isAccessToken(jwt)) {
-        UUID userId = jwtUtils.getUserIdFromToken(jwt);
+      Optional<UUID> parsedUserId =
+          StringUtils.hasText(jwt) ? jwtUtils.parseAccessTokenUserId(jwt) : Optional.empty();
+      if (parsedUserId.isPresent()) {
+        UUID userId = parsedUserId.get();
 
         UserDetails userDetails =
             userRepository

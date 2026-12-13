@@ -112,9 +112,7 @@ class JwtAuthenticationFilterTest {
       User user = UserTestFixtures.createUser("jwt-mdc@example.com");
       user.setId(userId);
 
-      given(jwtUtils.validateToken(VALID_JWT)).willReturn(true);
-      given(jwtUtils.isAccessToken(VALID_JWT)).willReturn(true);
-      given(jwtUtils.getUserIdFromToken(VALID_JWT)).willReturn(userId);
+      given(jwtUtils.parseAccessTokenUserId(VALID_JWT)).willReturn(Optional.of(userId));
       given(userRepository.findById(userId)).willReturn(Optional.of(user));
       newFilter();
 
@@ -158,7 +156,7 @@ class JwtAuthenticationFilterTest {
     @DisplayName("JWT 검증이 실패하면 MDC에 userId가 박히지 않고, 체인은 계속 진행된다")
     void givenInvalidJwt_whenFilter_thenMdcUntouchedAndChainProceeds() throws Exception {
       // given
-      given(jwtUtils.validateToken(VALID_JWT)).willReturn(false);
+      given(jwtUtils.parseAccessTokenUserId(VALID_JWT)).willReturn(Optional.empty());
       newFilter();
 
       MockHttpServletRequest request = new MockHttpServletRequest();
@@ -212,9 +210,7 @@ class JwtAuthenticationFilterTest {
       User user = UserTestFixtures.createUser("cleanup@example.com");
       user.setId(userId);
 
-      given(jwtUtils.validateToken(VALID_JWT)).willReturn(true);
-      given(jwtUtils.isAccessToken(VALID_JWT)).willReturn(true);
-      given(jwtUtils.getUserIdFromToken(VALID_JWT)).willReturn(userId);
+      given(jwtUtils.parseAccessTokenUserId(VALID_JWT)).willReturn(Optional.of(userId));
       given(userRepository.findById(userId)).willReturn(Optional.of(user));
       newFilter();
 
