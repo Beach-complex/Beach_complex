@@ -9,6 +9,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+import report
 import stress
 
 
@@ -106,6 +107,57 @@ class LatencyTest(unittest.TestCase):
         other["cancel"]["request_samples_ms"].pop()
         with self.assertRaisesRegex(ValueError, "sample count"):
             stress.summarize([other])
+
+
+class CombinedReportsTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name)
+
+    def write(self, name, delays, shape="hot"):
+        path = self.base / f"{name}.json"
+        log = path.with_suffix(".jsonl")
+        rows = [dict(trial([3] * 4, delay), shape=shape) for delay in delays]
+        options = {
+            "repeat": len(rows),
+            "shape": shape,
+            "count": 4,
+            "users": 1,
+            "workers": 4,
+            "fault": None,
+        }
+        header = {
+            "percentile_method": "nearest_rank",
+            "options": options,
+            "warmup": 1,
+            "trials_file": log.name,
+            "summary": stress.summarize(rows),
+        }
+        path.write_text(json.dumps(header), encoding="utf-8")
+        log.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        return path
+
+    def test_two_small_series_can_support_a_combined_p99(self):
+        first = self.write("first", range(1, 51))
+        second = self.write("second", range(51, 101))
+        self.assertIsNone(report.combine([first])["summary"]["create"]["visible_ms"]["p99_ms"])
+        result = report.combine([second, first])
+        self.assertEqual(result["summary"]["create"]["visible_ms"]["p99_ms"], 99)
+        self.assertEqual(result["summary"]["cancel"]["request_ms"]["n"], 400)
+        self.assertEqual(result["warmup"], 2)
+        self.assertEqual(result["options"]["repeat"], 100)
+
+    def test_rejects_double_counting_mixed_workloads_and_missing_rows(self):
+        first = self.write("first", range(1, 51))
+        second = self.write("second", range(51, 101), "spread")
+        with self.assertRaisesRegex(ValueError, "repeated"):
+            report.combine([first, first])
+        with self.assertRaisesRegex(ValueError, "workloads"):
+            report.combine([first, second])
+        first.with_suffix(".jsonl").write_text("", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            report.combine([first])
 
 
 class RepeatedRunTest(unittest.TestCase):

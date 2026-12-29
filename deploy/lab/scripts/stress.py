@@ -321,6 +321,13 @@ def summarize(trials):
     }
 
 
+def print_summary(summary):
+    print("\n예열 제외 · HTTP는 요청별, Redis 반영과 처리 완료는 회차별 · — 표본 부족")
+    for phase, metrics_by_name in summary.items():
+        for name, stats in metrics_by_name.items():
+            print(f"{phase:6}  {name:12}  n={stats['n']:<7}  {describe(stats)}")
+
+
 def repeat(args):
     today = datetime.now(timezone.utc).date()
     offsets = secrets.SystemRandom().sample(range(366, 4016), args.repeat + 1)
@@ -351,10 +358,7 @@ def repeat(args):
         summary = summarize(json.loads(line) for line in stream)
     if summary["create"]["visible_ms"]["n"] != args.repeat:
         raise ValueError("Incomplete trial log")
-    print("\n예열 제외 · HTTP는 요청별, Redis 반영과 처리 완료는 회차별 · — 표본 부족")
-    for phase, metrics_by_name in summary.items():
-        for name, stats in metrics_by_name.items():
-            print(f"{phase:6}  {name:12}  n={stats['n']:<7}  {describe(stats)}")
+    print_summary(summary)
     return {
         "options": vars(args),
         "warmup": 1,

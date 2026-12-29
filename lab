@@ -12,6 +12,7 @@ usage() {
 ./lab audit [--history]  Compare reservations, counts, Redis, queues and Kafka history
 ./lab train [OPTIONS]    Find and validate a concurrency level under latency targets
 ./lab stress [OPTIONS]   Measure HTTP and projection lag, use --repeat 201 for p50/p95/p99
+./lab report FILE...     Combine completed stress JSON reports from the same workload offline
 ./lab drill              Stop and restore lab Kafka, RabbitMQ and Redis to test recovery
 ./lab verify             Start the stack and run the checks
 ./lab status             Show service health and local URLs
@@ -62,6 +63,7 @@ action=${1:-help}
 if (( $# > 0 )); then shift; fi
 case "$action" in
   help|-h|--help) usage; exit 0 ;;
+  report) exec python3 -Bu deploy/lab/scripts/report.py "$@" ;;
   stress|train|audit)
     if [[ ${1:-} != -h && ${1:-} != --help && ! -f "$env_file" ]]; then
       echo "Run ./lab up first." >&2
