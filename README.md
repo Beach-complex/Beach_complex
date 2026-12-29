@@ -14,14 +14,15 @@ Spring Boot 백엔드와 배포·모니터링 설정을 담은 저장소입니�
 실제 회원가입과 방문 예약 API로 **Kafka → RabbitMQ → Redis** 흐름을 실험합니다. Docker Compose와 로컬 Kubernetes(kind)에서 같은 앱 이미지를 실행합니다.
 
 ```bash
-./lab verify       # 8개 서비스 기동, 메일 인증, 예약·취소, 집계와 모니터링 확인
-./lab burst        # 8개 클라이언트로 예약 24건 생성 후 취소
-./lab drill        # 실험 환경의 Kafka·RabbitMQ·Redis를 차례로 중단하고 복구
-./lab down         # Compose 종료, 데이터 보존
+./lab verify                      # 8개 서비스 기동, 메일 인증, 예약·취소, 집계와 모니터링 확인
+./lab train --users 4             # 동시 요청 4~64개 비교 후 두 배의 예약으로 재검증
+./lab stress --shape spread --count 1200 --workers 32 --fault rabbitmq  # 실험용 RabbitMQ 중단·복구
+./lab audit --history             # DB·Redis·큐와 Kafka 버전 이력을 대조
+./lab down                        # Compose 종료, 데이터 보존
 ```
 
 Bash, Docker Compose, OpenSSL, Python 3.9 이상이 필요합니다. 외부 메일·클라우드 키는 필요 없습니다.
-[실험 가이드와 Kubernetes 실행법](./deploy/lab/README.md) · [예약 대시보드](http://127.0.0.1:13000/d/beach-reservations) · [Swagger](http://127.0.0.1:18080/swagger-ui.html)
+[부하 실습과 실측 결과](./deploy/lab/LOAD.md) · [실험 가이드와 Kubernetes 실행법](./deploy/lab/README.md) · [예약 대시보드](http://127.0.0.1:13000/d/beach-reservations) · [Swagger](http://127.0.0.1:18080/swagger-ui.html)
 
 이하 내용은 기본 앱 기준입니다. 일반 `bootJar`와 기존 로컬 Compose에는 실험용 메시지 브로커 및 DB 트리거가 포함되지 않습니다.
 

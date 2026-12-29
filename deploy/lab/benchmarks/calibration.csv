@@ -1,0 +1,13 @@
+shape,phase,workers,accounts,requests_per_phase,worst_p95_ms,worst_drain_ms,settled_rps,passed
+hot,train,4,4,600,17.38,126.64,592.2,True
+hot,train,8,4,600,38.92,126.02,602.6,True
+hot,train,16,4,600,55.56,125.02,590.8,True
+hot,train,32,4,600,90.71,123.74,595.7,True
+hot,train,64,4,600,135.81,131.53,583.4,False
+hot,validate,4,4,1200,16.0,126.34,651.5,True
+spread,train,4,4,600,5.64,129.22,957.6,True
+spread,train,8,4,600,9.1,135.44,1402.2,True
+spread,train,16,4,600,15.25,128.58,1653.8,True
+spread,train,32,4,600,21.94,130.17,1631.4,True
+spread,train,64,4,600,48.92,134.63,1374.9,True
+spread,validate,16,4,1200,14.46,130.81,1830.7,True

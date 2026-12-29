@@ -1,0 +1,7 @@
+fault,requests_per_phase,workers,accounts,post_201,cancel_204,post_p95_ms,pending_during_fault,uncommitted_during_rabbitmq_outage,fallback_seven_ms,repeat_seven_ms,visible_ms,drain_ms,recovery_ms,applied_on_create,ignored_on_create,rejected_after_both,final_group_lag
+kafka,1200,32,4,1200,1200,18.64,1200,,,,12377.72,19674.31,9796.54,1136,64,0,0
+rabbitmq,1200,32,4,1200,1200,18.17,0,1200,,,9142.65,9142.66,6191.06,1200,0,0,0
+redis,1200,32,4,1200,1200,19.06,0,,2008.67,5.95,21742.3,21742.31,9042.74,1200,0,0,0
+kafka,5000,64,8,5000,5000,40.43,5000,,,,11971.94,17776.8,9934.65,4970,30,0,0
+rabbitmq,5000,64,8,5000,5000,40.2,0,5000,,,9176.7,9176.71,5801.42,5000,0,0,0
+redis,5000,64,8,5000,5000,43.07,0,,2009.36,5.22,19994.98,19994.99,8926.32,5000,0,0,0
