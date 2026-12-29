@@ -13,7 +13,7 @@ configMapGenerator:
   - name: kafka-settings
     envs: [k8s/kafka.env]
   - name: prometheus-config
-    files: [monitoring/prometheus.yml, monitoring/alerts.yml]
+    files: [monitoring/prometheus.yml, monitoring/alerts.yml, monitoring/latency.yml]
   - name: grafana-config
     files:
       - monitoring/datasource.yml

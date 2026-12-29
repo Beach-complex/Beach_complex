@@ -95,19 +95,28 @@ def verify_monitoring():
     ):
         wait_for(metric, lambda metric=metric: query("sum(beach_lab_" + metric + ") >= 2"))
 
-    def alert_rules_ready():
-        groups = request("/api/v1/rules?type=alert", base=PROM)["data"]["groups"]
-        ready = {
-            rule["name"] for group in groups for rule in group["rules"] if rule["health"] == "ok"
+    def rules_ready():
+        groups = request("/api/v1/rules", base=PROM)["data"]["groups"]
+        ready = [rule for group in groups for rule in group["rules"] if rule["health"] == "ok"]
+        percentiles = {
+            rule.get("labels", {}).get("percentile")
+            for rule in ready
+            if rule["name"] == "beach:reservation_http_seconds:quantile1m"
         }
-        return {
+        return percentiles == {"p50", "p95", "p99"} and {
             "BeachOutboxStalled",
             "BeachBridgeRetrying",
             "BeachProjectionRetrying",
             "BeachDeadLetters",
-        } <= ready
+            "beach:reservation_http_seconds_bucket:increase1m",
+        } <= {rule["name"] for rule in ready}
 
-    wait_for("four healthy Prometheus alert rules", alert_rules_ready)
+    wait_for("healthy Prometheus alerts and latency rules", rules_ready)
+    buckets = 'beach:reservation_http_seconds_bucket:increase1m{le!="+Inf"}'
+    wait_for(
+        "reservation and cancellation histogram buckets",
+        lambda: len(query(f"count by (method) ({buckets}) >= 2")) == 2,
+    )
     source = Path(__file__).resolve().parents[1] / "monitoring" / "reservations.json"
     expected = json.loads(source.read_text(encoding="utf-8"))["panels"]
 
@@ -128,12 +137,18 @@ def verify_monitoring():
     for panel in dashboard["dashboard"]["panels"]:
         for target in panel["targets"]:
             route = proxy + urlencode({"query": target["expr"]})
+            if target["expr"].startswith("beach:reservation_http_seconds:quantile1m{"):
+                # Sparse windows legitimately have no quantiles. Check query execution here
+                # and require the underlying count series in the same panel below.
+                request(route, base=GRAFANA)
+                continue
             wait_for(
                 target["legendFormat"],
                 lambda route=route: request(route, base=GRAFANA)["data"]["result"],
             )
     print(
-        f"OK  Prometheus scraped both services, 4 alert rules healthy, {len(expected)} Grafana panels checked"
+        "OK  Prometheus scraped both services, 4 alerts and 4 latency rules healthy, "
+        f"{len(expected)} Grafana panels checked"
     )
 
 

@@ -1,0 +1,52 @@
+rule_files: [latency.yml]
+evaluation_interval: 5s
+tests:
+  - name: success histograms are weighted by requests and separated by method
+    interval: 5s
+    input_series:
+      # A serves 108 fast creations and B serves 12 slower ones in one minute.
+      - series: 'http_server_requests_seconds_bucket{job="beach-lab",instance="a",method="POST",status="201",uri="/api/beaches/{beachId}/reservations",le="0.01"}'
+        values: '100+9x12'
+      - series: 'http_server_requests_seconds_bucket{job="beach-lab",instance="a",method="POST",status="201",uri="/api/beaches/{beachId}/reservations",le="0.1"}'
+        values: '100+9x12'
+      - series: 'http_server_requests_seconds_bucket{job="beach-lab",instance="a",method="POST",status="201",uri="/api/beaches/{beachId}/reservations",le="+Inf"}'
+        values: '100+9x12'
+      - series: 'http_server_requests_seconds_bucket{job="beach-lab",instance="b",method="POST",status="201",uri="/api/beaches/{beachId}/reservations",le="0.01"}'
+        values: '0+0x12'
+      - series: 'http_server_requests_seconds_bucket{job="beach-lab",instance="b",method="POST",status="201",uri="/api/beaches/{beachId}/reservations",le="0.1"}'
+        values: '20+1x12'
+      - series: 'http_server_requests_seconds_bucket{job="beach-lab",instance="b",method="POST",status="201",uri="/api/beaches/{beachId}/reservations",le="+Inf"}'
+        values: '20+1x12'
+      - series: 'http_server_requests_seconds_bucket{job="beach-lab",instance="a",method="POST",status="409",uri="/api/beaches/{beachId}/reservations",le="+Inf"}'
+        values: '2000+100x12'
+      - series: 'http_server_requests_seconds_bucket{job="beach-lab",instance="a",method="POST",status="201",uri="/api/auth/signup",le="+Inf"}'
+        values: '2000+100x12'
+      # Only 24 successful cancellations. No p99 should be emitted for DELETE.
+      - series: 'http_server_requests_seconds_bucket{job="beach-lab",instance="a",method="DELETE",status="204",uri="/api/beaches/{beachId}/reservations/{reservationId}",le="0.01"}'
+        values: '50+2x12'
+      - series: 'http_server_requests_seconds_bucket{job="beach-lab",instance="a",method="DELETE",status="204",uri="/api/beaches/{beachId}/reservations/{reservationId}",le="+Inf"}'
+        values: '50+2x12'
+    promql_expr_test:
+      - expr: round(beach:reservation_http_seconds:quantile1m * 1000, 0.001)
+        eval_time: 1m
+        exp_samples:
+          - {labels: '{method="POST",percentile="p50"}', value: 5.556}
+          - {labels: '{method="POST",percentile="p95"}', value: 55}
+          - {labels: '{method="POST",percentile="p99"}', value: 91}
+          - {labels: '{method="DELETE",percentile="p50"}', value: 5}
+          - {labels: '{method="DELETE",percentile="p95"}', value: 9.5}
+  - name: show only p50 on sparse traffic and no quantile at idle
+    interval: 5s
+    input_series:
+      - series: 'http_server_requests_seconds_bucket{job="beach-lab",method="POST",status="201",uri="/api/beaches/{beachId}/reservations",le="0.01"}'
+        values: '50+1x12 62+0x12'
+      - series: 'http_server_requests_seconds_bucket{job="beach-lab",method="POST",status="201",uri="/api/beaches/{beachId}/reservations",le="+Inf"}'
+        values: '50+1x12 62+0x12'
+    promql_expr_test:
+      - expr: beach:reservation_http_seconds:quantile1m * 1000
+        eval_time: 1m
+        exp_samples:
+          - {labels: '{method="POST",percentile="p50"}', value: 5}
+      - expr: beach:reservation_http_seconds:quantile1m
+        eval_time: 2m
+        exp_samples: []

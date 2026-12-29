@@ -81,6 +81,10 @@ app:
     base-url: http://127.0.0.1:${LAB_API_PORT:18080}/api/auth/verify-email
 
 management:
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
   endpoint:
     health:
       group:

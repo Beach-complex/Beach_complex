@@ -1,0 +1,26 @@
+groups:
+  - name: beach-reservation-latency
+    rules:
+      # Account for counter resets per pod before pooling each bucket across pods.
+      - record: beach:reservation_http_seconds_bucket:increase1m
+        expr: |
+          sum by (method, le) (
+            increase(http_server_requests_seconds_bucket{job="beach-lab",method="POST",status="201",uri="/api/beaches/{beachId}/reservations"}[1m])
+            or
+            increase(http_server_requests_seconds_bucket{job="beach-lab",method="DELETE",status="204",uri="/api/beaches/{beachId}/reservations/{reservationId}"}[1m])
+          )
+      - record: beach:reservation_http_seconds:quantile1m
+        labels: {percentile: p50}
+        expr: |
+          histogram_quantile(0.50, beach:reservation_http_seconds_bucket:increase1m)
+          and on (method) (beach:reservation_http_seconds_bucket:increase1m{le="+Inf"} > 0)
+      - record: beach:reservation_http_seconds:quantile1m
+        labels: {percentile: p95}
+        expr: |
+          histogram_quantile(0.95, beach:reservation_http_seconds_bucket:increase1m)
+          and on (method) (beach:reservation_http_seconds_bucket:increase1m{le="+Inf"} >= 20)
+      - record: beach:reservation_http_seconds:quantile1m
+        labels: {percentile: p99}
+        expr: |
+          histogram_quantile(0.99, beach:reservation_http_seconds_bucket:increase1m)
+          and on (method) (beach:reservation_http_seconds_bucket:increase1m{le="+Inf"} >= 100)

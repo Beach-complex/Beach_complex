@@ -3,7 +3,7 @@ global:
   scrape_timeout: 4s
   evaluation_interval: 5s
 
-rule_files: [alerts.yml]
+rule_files: [alerts.yml, latency.yml]
 
 scrape_configs:
   - job_name: beach-lab
