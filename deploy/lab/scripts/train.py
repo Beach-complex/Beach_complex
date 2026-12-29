@@ -8,15 +8,18 @@ import sys
 from datetime import datetime, timedelta, timezone
 from statistics import median
 
-from stress import accounts, interrupted, run, save_report
+from stress import PHASES, accounts, interrupted, run, save_report
 
 LEVELS = (4, 8, 16, 32, 64)
 
 
 def score(trials, p95_ms, drain_ms):
-    waves = [trial[phase] for trial in trials for phase in ("create", "cancel")]
-    worst_p95 = max(w["p95_ms"] for w in waves)
-    worst_drain = max(w["drain_ms"] for w in waves)
+    waves = [trial[phase] for trial in trials for phase in PHASES]
+    # Keep the original per-wave guardrails. Never average percentiles across runs.
+    worst = {
+        metric: max(w[metric] for w in waves)
+        for metric in ("p50_ms", "p95_ms", "p99_ms", "drain_ms")
+    }
     # Throughput includes settling time, excluding setup, account lookup and the SQL audits.
     rates = []
     for trial in trials:
@@ -28,10 +31,9 @@ def score(trials, p95_ms, drain_ms):
         )
     return {
         "workers": trials[0]["workers"],
-        "p95_ms": worst_p95,
-        "drain_ms": worst_drain,
+        **worst,
         "settled_rps": round(median(rates), 1),
-        "passed": worst_p95 <= p95_ms and worst_drain <= drain_ms,
+        "passed": worst["p95_ms"] <= p95_ms and worst["drain_ms"] <= drain_ms,
     }
 
 
@@ -65,12 +67,13 @@ def train(args):
         score([r for r in results if r["workers"] == workers], args.p95_ms, args.drain_ms)
         for workers in LEVELS
     ]
-    print("\n동시 요청   반영까지 초당 처리량   최악 p95(ms)   최장 추가 대기(ms)   판정")
+    print("\nHTTP p50·p95·p99와 처리 완료 대기는 예약·취소 각 회차에서 관측한 최댓값입니다.")
+    print("동시 요청   반영까지 초당 처리량   p50(ms)   p95(ms)   p99(ms)   추가 대기(ms)   판정")
     for row in rows:
         status = "통과" if row["passed"] else "초과"
         print(
-            f"{row['workers']:8d} {row['settled_rps']:20.1f} {row['p95_ms']:15.2f}"
-            f" {row['drain_ms']:19.2f}   {status}"
+            f"{row['workers']:8d} {row['settled_rps']:20.1f} {row['p50_ms']:9.2f}"
+            f" {row['p95_ms']:9.2f} {row['p99_ms']:9.2f} {row['drain_ms']:14.2f}   {status}"
         )
 
     candidate = choose(rows)

@@ -11,7 +11,7 @@ usage() {
 ./lab burst              Create and cancel 24 bookings with 8 concurrent clients
 ./lab audit [--history]  Compare reservations, counts, Redis, queues and Kafka history
 ./lab train [OPTIONS]    Find and validate a concurrency level under latency targets
-./lab stress [OPTIONS]   Benchmark HTTP and projection lag, see ./lab stress --help
+./lab stress [OPTIONS]   Measure HTTP and projection lag, use --repeat 201 for p50/p95/p99
 ./lab drill              Stop and restore lab Kafka, RabbitMQ and Redis to test recovery
 ./lab verify             Start the stack and run the checks
 ./lab status             Show service health and local URLs

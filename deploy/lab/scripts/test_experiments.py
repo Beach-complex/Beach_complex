@@ -18,8 +18,8 @@ import train
 
 class AccountingTest(unittest.TestCase):
     def test_nearest_rank_and_date_boundary(self):
-        self.assertEqual(stress.percentile([4, 2, 3, 1], 0.5), 2)
-        self.assertEqual(stress.percentile(list(range(1, 101)), 0.95), 95)
+        self.assertEqual(stress.distribution([4, 2, 3, 1])["p50_ms"], 2)
+        self.assertEqual(stress.distribution(range(1, 101))["p95_ms"], 95)
         day = date(2030, 6, 1)
         jobs = stress.create_jobs(day, ["one"] * 5000, ["a", "b"])
         times = {json.loads(job[2])["reservedAtUtc"] for job in jobs}
@@ -97,11 +97,29 @@ class CalibrationTest(unittest.TestCase):
     def test_uses_both_phases_including_drain(self):
         trial = {
             "workers": 4,
-            "create": {"requests": 100, "http_ms": 500, "p95_ms": 15, "drain_ms": 20},
-            "cancel": {"requests": 100, "http_ms": 400, "p95_ms": 25, "drain_ms": 80},
+            "create": {
+                "requests": 100,
+                "http_ms": 500,
+                "p50_ms": 10,
+                "p95_ms": 15,
+                "p99_ms": 1000,
+                "drain_ms": 20,
+            },
+            "cancel": {
+                "requests": 100,
+                "http_ms": 400,
+                "p50_ms": 5,
+                "p95_ms": 25,
+                "p99_ms": 42,
+                "drain_ms": 80,
+            },
         }
-        self.assertEqual(train.score([trial], 25, 80)["settled_rps"], 200)
-        self.assertTrue(train.score([trial], 25, 80)["passed"])
+        score = train.score([trial], 25, 80)
+        self.assertEqual(score["settled_rps"], 200)
+        self.assertEqual(score["p50_ms"], 10)
+        self.assertEqual(score["p95_ms"], 25)
+        self.assertEqual(score["p99_ms"], 1000)
+        self.assertTrue(score["passed"])
         self.assertFalse(train.score([trial], 25, 79)["passed"])
         self.assertFalse(train.score([trial], 24, 80)["passed"])
 
@@ -126,7 +144,9 @@ class CalibrationTest(unittest.TestCase):
             wave = {
                 "requests": options.count,
                 "http_ms": 1000,
+                "p50_ms": 18,
                 "p95_ms": 25,
+                "p99_ms": 58,
                 "drain_ms": 501 if options.count == 1200 else 50,
             }
             return {"workers": options.workers, "create": wave, "cancel": wave}
