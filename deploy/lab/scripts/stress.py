@@ -274,8 +274,25 @@ def report_path(name):
 
 def save_report(name, report):
     path = report_path(name).with_suffix(".json")
-    path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    pending = path.with_suffix(".pending")
+    try:
+        pending.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        pending.replace(path)
+    finally:
+        pending.unlink(missing_ok=True)
     return path
+
+
+def write_trial(stream, trial):
+    """Roll back a short write so previously completed JSON lines stay readable."""
+    row = (json.dumps(trial, separators=(",", ":")) + "\n").encode("utf-8")
+    offset = stream.tell()
+    try:
+        if stream.write(row) != len(row):
+            raise OSError("Incomplete trial write. Check available disk space and quota")
+    except (OSError, KeyboardInterrupt):
+        stream.truncate(offset)
+        raise
 
 
 def summarize(trials):
@@ -315,7 +332,7 @@ def repeat(args):
     # Keep completed pairs on interruption. Only a complete series gets a summary.
     path = report_path("stress-trials").with_suffix(".jsonl")
     print(f"회차별 기록 · {path}")
-    with path.open("x", encoding="utf-8") as stream:
+    with path.open("xb", buffering=0) as stream:
         for index, offset in enumerate(offsets[1:], 1):
             # Lab access tokens expire after one hour. Rotate only between complete pairs.
             if now() - issued >= 45 * 60:
@@ -328,8 +345,7 @@ def repeat(args):
                 wave_report["request_samples_ms"] = [
                     round(ms, 2) for ms in wave_report["request_samples_ms"]
                 ]
-            stream.write(json.dumps(trial, separators=(",", ":")) + "\n")
-            stream.flush()
+            write_trial(stream, trial)
 
     with path.open(encoding="utf-8") as stream:
         summary = summarize(json.loads(line) for line in stream)

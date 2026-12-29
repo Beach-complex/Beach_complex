@@ -157,6 +157,26 @@ class RepeatedRunTest(unittest.TestCase):
         self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["count"], 4)
         summarize.assert_not_called()
 
+    def test_disk_quota_error_keeps_the_previous_line_parseable(self):
+        class QuotaStream(io.BytesIO):
+            def write(self, row):
+                return super().write(row[:3])
+
+        stream = QuotaStream(b'{"count":4}\n')
+        stream.seek(0, io.SEEK_END)
+        with self.assertRaisesRegex(OSError, "quota"):
+            stress.write_trial(stream, trial([1] * 4))
+        self.assertEqual(json.loads(stream.getvalue()), {"count": 4})
+
+    def test_failed_summary_never_looks_like_a_complete_report(self):
+        with (
+            patch.object(stress, "report_path", return_value=self.path),
+            patch.object(Path, "replace", side_effect=OSError("out of space")),
+            self.assertRaises(OSError),
+        ):
+            stress.save_report("stress", {"ok": True})
+        self.assertEqual(list(self.path.parent.iterdir()), [])
+
     def test_invalid_series_cannot_start_or_interrupt_a_service(self):
         for args in (
             ["--repeat", "0"],
