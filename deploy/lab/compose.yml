@@ -1,0 +1,152 @@
+name: beach-infra-lab
+
+x-service: &service
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-health: &health
+  interval: 5s
+  timeout: 4s
+  retries: 24
+  start_period: 10s
+
+services:
+  postgres:
+    <<: *service
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: beach_lab
+      POSTGRES_USER: beach
+      POSTGRES_PASSWORD: ${LAB_DB_PASSWORD:?Run ./lab up}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      <<: *health
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "beach", "-d", "beach_lab"]
+
+  redis:
+    <<: *service
+    image: redis:7.4.11-alpine
+    command: ["redis-server", "--appendonly", "yes", "--save", ""]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      <<: *health
+      test: ["CMD", "redis-cli", "ping"]
+
+  kafka:
+    <<: *service
+    image: apache/kafka:3.9.2
+    env_file: ./k8s/kafka.env
+    volumes:
+      - kafkadata:/var/lib/kafka/data
+    healthcheck:
+      <<: *health
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/9092"]
+
+  rabbitmq:
+    <<: *service
+    image: rabbitmq:4.2.0-management
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: beach
+      RABBITMQ_DEFAULT_PASS: ${LAB_RABBIT_PASSWORD:?Run ./lab up}
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2"
+    ports:
+      - "127.0.0.1:${LAB_RABBIT_PORT:-15673}:15672"
+    volumes:
+      - rabbitdata:/var/lib/rabbitmq
+    healthcheck:
+      <<: *health
+      interval: 15s
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+
+  mailpit:
+    <<: *service
+    image: axllent/mailpit:v1.20
+    ports:
+      - "127.0.0.1:${LAB_MAIL_PORT:-18025}:8025"
+    healthcheck:
+      <<: *health
+      test: ["CMD", "/mailpit", "readyz"]
+
+  app:
+    <<: *service
+    image: beach-complex-infra-lab:local
+    build:
+      context: ../..
+      dockerfile: deploy/lab/Dockerfile
+    environment:
+      LAB_DB_PASSWORD: ${LAB_DB_PASSWORD:?Run ./lab up}
+      LAB_RABBIT_PASSWORD: ${LAB_RABBIT_PASSWORD:?Run ./lab up}
+      LAB_API_PORT: "${LAB_API_PORT:-18080}"
+      JWT_SECRET: ${LAB_JWT_SECRET:?Run ./lab up}
+      APP_EMAIL_JOBS_PAYLOAD_KEY: ${LAB_EMAIL_KEY:?Run ./lab up}
+    networks:
+      default:
+        aliases: [app-pods]
+    mem_limit: 1g
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    stop_grace_period: 40s
+    ports:
+      - "127.0.0.1:${LAB_API_PORT:-18080}:8080"
+      - "127.0.0.1:${LAB_MANAGEMENT_PORT:-18081}:8081"
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      rabbitmq: {condition: service_healthy}
+      mailpit: {condition: service_healthy}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/actuator/health/readiness"]
+
+  prometheus:
+    <<: *service
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=24h
+      - --storage.tsdb.retention.size=256MB
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+    ports:
+      - "127.0.0.1:${LAB_PROM_PORT:-19090}:9090"
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]
+
+  grafana:
+    <<: *service
+    image: grafana/grafana:13.1.3
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${LAB_GRAFANA_PASSWORD:?Run ./lab up}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/lab/reservations.json
+    volumes:
+      - ./monitoring/datasource.yml:/etc/grafana/provisioning/datasources/lab.yml:ro
+      - ./monitoring/provider.yml:/etc/grafana/provisioning/dashboards/lab.yml:ro
+      - ./monitoring/reservations.json:/etc/grafana/lab/reservations.json:ro
+    ports:
+      - "127.0.0.1:${LAB_GRAFANA_PORT:-13000}:3000"
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+
+volumes:
+  pgdata:
+  redisdata:
+  kafkadata:
+  rabbitdata:
+  promdata:

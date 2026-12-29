@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: beach-lab
+resources:
+  - k8s/postgres.yml
+  - k8s/redis.yml
+  - k8s/kafka.yml
+  - k8s/rabbitmq.yml
+  - k8s/mailpit.yml
+  - k8s/app.yml
+  - k8s/monitoring.yml
+configMapGenerator:
+  - name: kafka-settings
+    envs: [k8s/kafka.env]
+  - name: prometheus-config
+    files: [monitoring/prometheus.yml]
+  - name: grafana-config
+    files:
+      - monitoring/datasource.yml
+      - monitoring/provider.yml
+      - monitoring/reservations.json

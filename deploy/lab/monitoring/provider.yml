@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: Beach Lab
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/lab

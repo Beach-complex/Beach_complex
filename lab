@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+
+env_file=deploy/lab/.env.lab.local
+
+usage() {
+  cat <<'USAGE'
+./lab up                 Build and start the isolated Docker Compose stack
+./lab check              Verify signup, Mailpit, login, reservation, cancellation and metrics
+./lab burst              Create and cancel 24 bookings with 8 concurrent clients
+./lab drill              Stop and restore lab Kafka, RabbitMQ and Redis to test recovery
+./lab verify             Start the stack and run the checks
+./lab status             Show service health and local URLs
+./lab logs [SERVICE]     Follow logs (default app)
+./lab replay             Republish the latest snapshot for each beach/day
+./lab events             Stream reservation snapshots from Kafka
+./lab compose ARGS...    Run Docker Compose in the lab project
+./lab down               Stop the lab and keep its data
+./lab reset --yes        Stop the lab and delete only its Compose volumes
+./lab kube up|check|burst|status|forward|down   Operate a dedicated local kind cluster
+./lab kube scale 1|2|3   Change the number of app pods
+USAGE
+}
+
+ensure_env() {
+  if [[ ! -e "$env_file" ]]; then
+    (
+      umask 077
+      temp=$(mktemp "$env_file.XXXXXX")
+      trap 'rm -f "$temp"' EXIT
+      {
+        for key in LAB_DB_PASSWORD LAB_RABBIT_PASSWORD LAB_GRAFANA_PASSWORD LAB_JWT_SECRET; do
+          printf '%s=' "$key"
+          openssl rand -hex 32
+        done
+        printf 'LAB_EMAIL_KEY='
+        openssl rand -base64 32
+      } > "$temp"
+      ln "$temp" "$env_file"
+    )
+  fi
+}
+
+compose() {
+  docker compose --project-name beach-infra-lab --env-file "$env_file" -f deploy/lab/compose.yml "$@"
+}
+
+urls() {
+  printf 'API       http://127.0.0.1:%s/swagger-ui.html\n' "${LAB_API_PORT:-18080}"
+  printf 'Health    http://127.0.0.1:%s/actuator/health\n' "${LAB_MANAGEMENT_PORT:-18081}"
+  printf 'Grafana   http://127.0.0.1:%s/d/beach-reservations\n' "${LAB_GRAFANA_PORT:-13000}"
+  printf 'Mailpit   http://127.0.0.1:%s\n' "${LAB_MAIL_PORT:-18025}"
+  printf 'RabbitMQ  http://127.0.0.1:%s (beach / LAB_RABBIT_PASSWORD in %s)\n' "${LAB_RABBIT_PORT:-15673}" "$env_file"
+  printf 'Prometheus http://127.0.0.1:%s\n' "${LAB_PROM_PORT:-19090}"
+}
+
+action=${1:-help}
+if (( $# > 0 )); then shift; fi
+case "$action" in
+  help|-h|--help) usage; exit 0 ;;
+  up|verify|kube) ensure_env ;;
+  status|logs|replay|events|compose|check|burst|drill|down|reset)
+    [[ -f "$env_file" ]] || { echo "Run ./lab up first." >&2; exit 1; } ;;
+  *) usage >&2; exit 2 ;;
+esac
+
+case "$action" in
+  up|verify)
+    compose up --build -d --wait --wait-timeout 180
+    urls
+    if [[ $action = verify ]]; then python3 -Bu deploy/lab/scripts/check.py; fi ;;
+  check) python3 -Bu deploy/lab/scripts/check.py ;;
+  burst) python3 -Bu deploy/lab/scripts/burst.py ;;
+  drill) python3 -Bu deploy/lab/scripts/drill.py ;;
+  status) compose ps; urls ;;
+  logs) compose logs -f --tail 120 "${1:-app}" ;;
+  compose) compose "$@" ;;
+  replay)
+    compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U beach -d beach_lab -c \
+      'INSERT INTO lab.pending_counts (beach_id, visit_date, revision, confirmed)
+       SELECT beach_id, visit_date, revision, confirmed FROM lab.daily_counts
+       ON CONFLICT DO NOTHING' ;;
+  events)
+    compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh \
+      --bootstrap-server kafka:9092 --topic beach.reservations.daily.v1 --from-beginning ;;
+  down) compose down ;;
+  reset)
+    [[ ${1:-} = --yes ]] || { echo "To delete the lab volumes, use ./lab reset --yes" >&2; exit 2; }
+    compose down -v ;;
+  kube) exec bash deploy/lab/scripts/kube.sh "$@" ;;
+esac

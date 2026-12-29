@@ -67,3 +67,8 @@ front/public/firebase-config.js
 .vscode/
 *.iml
 /bin/
+
+# Local infra lab tools and isolated kind credentials
+/.lab/
+/deploy/lab/.env.lab.local.*
+/deploy/lab/scripts/__pycache__/

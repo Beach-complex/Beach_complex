@@ -1,0 +1,16 @@
+global:
+  scrape_interval: 5s
+  scrape_timeout: 4s
+
+scrape_configs:
+  - job_name: beach-lab
+    metrics_path: /actuator/prometheus
+    dns_sd_configs:
+      - names: [app-pods]
+        type: A
+        port: 8081
+        refresh_interval: 5s
+  - job_name: rabbitmq
+    metrics_path: /metrics/per-object
+    static_configs:
+      - targets: ["rabbitmq:15692"]

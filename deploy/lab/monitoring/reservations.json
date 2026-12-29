@@ -1,0 +1,467 @@
+{
+  "uid": "beach-reservations",
+  "title": "Beach Complex · 예약 파이프라인",
+  "tags": [
+    "beach-lab"
+  ],
+  "schemaVersion": 39,
+  "editable": false,
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "API · 수집 상태",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "beach-lab-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "red"
+              },
+              {
+                "value": 1,
+                "color": "green"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "min(up{job=\"beach-lab\"})",
+          "legendFormat": "API · 수집 상태"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "PostgreSQL · 발행 대기",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "beach-lab-prometheus"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 1,
+                "color": "orange"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(beach_lab_outbox_pending)",
+          "legendFormat": "PostgreSQL · 발행 대기"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "RabbitMQ · 작업 대기",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "beach-lab-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 1,
+                "color": "orange"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rabbitmq_queue_messages_ready{queue=\"beach.reservations.project.v1\"}",
+          "legendFormat": "RabbitMQ · 작업 대기"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "RabbitMQ · 실패 격리 (DLQ)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "beach-lab-prometheus"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 1,
+                "color": "orange"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rabbitmq_queue_messages_ready{queue=\"beach.reservations.project.v1.dlq\"}",
+          "legendFormat": "RabbitMQ · 실패 격리 (DLQ)"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "예약 이벤트 처리 · 실행 중인 앱 누적",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "beach-lab-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "lineInterpolation": "stepAfter"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(beach_lab_publish_total{result=\"confirmed\"})",
+          "legendFormat": "Kafka 발행"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(beach_lab_bridge_total{result=\"confirmed\"})",
+          "legendFormat": "RabbitMQ 전달"
+        },
+        {
+          "refId": "C",
+          "expr": "sum(beach_lab_projection_total{result=\"applied\"})",
+          "legendFormat": "Redis 반영"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "재시도와 중복 · 실행 중인 앱 누적",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "beach-lab-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "lineInterpolation": "stepAfter"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(beach_lab_publish_total{result=\"retry\"})",
+          "legendFormat": "Kafka 재시도"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(beach_lab_bridge_total{result=\"retry\"})",
+          "legendFormat": "RabbitMQ 재시도"
+        },
+        {
+          "refId": "C",
+          "expr": "sum(beach_lab_projection_total{result=\"ignored\"})",
+          "legendFormat": "중복·이전 버전"
+        },
+        {
+          "refId": "D",
+          "expr": "sum(beach_lab_projection_total{result=\"rejected\"})",
+          "legendFormat": "실패 격리"
+        },
+        {
+          "refId": "E",
+          "expr": "sum(beach_lab_projection_total{result=\"requeued\"})",
+          "legendFormat": "Redis 재대기"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "집계 조회 경로 · 실행 중인 앱 누적",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "beach-lab-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "lineInterpolation": "stepAfter"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(beach_lab_read_total{source=\"redis\"})",
+          "legendFormat": "Redis"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(beach_lab_read_total{source=\"postgres\"})",
+          "legendFormat": "PostgreSQL"
+        },
+        {
+          "refId": "C",
+          "expr": "sum(beach_lab_read_errors_total)",
+          "legendFormat": "Redis 조회 실패"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "RabbitMQ · 현재 작업 수",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "beach-lab-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "lineInterpolation": "stepAfter"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rabbitmq_queue_messages_ready{queue=\"beach.reservations.project.v1\"}",
+          "legendFormat": "대기"
+        },
+        {
+          "refId": "B",
+          "expr": "rabbitmq_queue_messages_unacked{queue=\"beach.reservations.project.v1\"}",
+          "legendFormat": "처리 중"
+        },
+        {
+          "refId": "C",
+          "expr": "rabbitmq_queue_messages_ready{queue=\"beach.reservations.project.v1.dlq\"}",
+          "legendFormat": "실패 격리"
+        }
+      ]
+    }
+  ]
+}

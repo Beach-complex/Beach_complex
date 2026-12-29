@@ -1,0 +1,95 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: app
+spec:
+  selector: {app: beach-api}
+  ports:
+    - {name: http, port: 8080}
+    - {name: management, port: 8081}
+---
+# Headless discovery gives Prometheus one independent scrape target per application pod.
+apiVersion: v1
+kind: Service
+metadata:
+  name: app-pods
+spec:
+  clusterIP: None
+  selector: {app: beach-api}
+  ports:
+    - {name: management, port: 8081}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app
+spec:
+  selector:
+    matchLabels: {app: beach-api}
+  template:
+    metadata:
+      labels: {app: beach-api}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: wait-for-db
+          image: postgis/postgis:16-3.4
+          command: ["sh", "-ec", "until pg_isready -h postgres -U beach -d beach_lab; do sleep 2; done"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+      containers:
+        - name: app
+          image: beach-complex-infra-lab:local
+          imagePullPolicy: Never
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: management, containerPort: 8081}
+          env:
+            - {name: LAB_API_PORT, value: "28080"}
+            - name: LAB_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: lab-secrets, key: LAB_DB_PASSWORD}
+            - name: LAB_RABBIT_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: lab-secrets, key: LAB_RABBIT_PASSWORD}
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef: {name: lab-secrets, key: LAB_JWT_SECRET}
+            - name: APP_EMAIL_JOBS_PAYLOAD_KEY
+              valueFrom:
+                secretKeyRef: {name: lab-secrets, key: LAB_EMAIL_KEY}
+          startupProbe:
+            httpGet: {port: management, path: /actuator/health/liveness}
+            periodSeconds: 3
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: {port: management, path: /actuator/health/liveness}
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet: {port: management, path: /actuator/health/readiness}
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {memory: 1Gi}
+          volumeMounts:
+            - {name: temp, mountPath: /tmp}
+      volumes:
+        - name: temp
+          emptyDir: {sizeLimit: 128Mi}

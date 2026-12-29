@@ -1,0 +1,12 @@
+**
+!gradlew
+!gradle.properties
+!settings.gradle
+!build.gradle
+!gradle/wrapper/**
+!src/main/**
+!src/lab/**
+**/*.pem
+**/firebase-service-account.json
+**/*firebase-adminsdk*.json
+**/.env*
