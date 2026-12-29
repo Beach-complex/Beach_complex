@@ -2,7 +2,7 @@
 
 예약 생성·취소 요청이 PostgreSQL에 커밋된 뒤 Kafka와 RabbitMQ를 거쳐 Redis의 일별 집계에 반영되는 과정을 봅니다. 실제 인증과 예약 API를 사용하며, 인증 메일은 로컬 Mailpit에만 도착합니다.
 
-[부하 실습과 측정 결과](LOAD.md) · [단계별 원자료](benchmarks/pipeline.csv)
+[부하 실습과 측정 결과](LOAD.md) · [구버전 201회 실측](benchmarks/latency.csv) · [단계별 원자료](benchmarks/pipeline.csv)
 
 ## 1. 처음 실행하기
 
@@ -12,11 +12,11 @@
 ./lab verify
 ```
 
-처음에는 이미지와 Gradle 의존성을 받습니다. 실행이 끝나면 회원가입, 이메일 인증, 로그인, 미인증 예약 거절(401), 중복 거절(409), 예약·취소의 Redis 반영, Prometheus 수집과 경보 규칙 4개, Grafana 패널 12개의 쿼리 확인 결과를 출력합니다. `./lab check`로 검증만 반복할 수 있습니다.
+처음에는 이미지와 Gradle 의존성을 받습니다. 실행이 끝나면 회원가입, 이메일 인증, 로그인, 미인증 예약 거절(401), 중복 거절(409), 예약·취소의 Redis 반영, Prometheus 수집, 경보 규칙 4개, 지연 시간 계산 규칙 4개와 Grafana 패널 14개의 쿼리 확인 결과를 출력합니다. `./lab check`로 검증만 반복할 수 있습니다.
 
 | 열어볼 곳 | 확인할 내용 |
 | --- | --- |
-| [Grafana](http://127.0.0.1:13000/d/beach-reservations) | 발행 대기, 워커 처리, 재시도와 실패 큐. 읽기 전용으로 바로 열립니다. |
+| [Grafana](http://127.0.0.1:13000/d/beach-reservations) | 예약·취소 p50·p95·p99, 발행 대기, 워커 처리, 재시도와 실패 큐. 읽기 전용으로 바로 열립니다. |
 | [Swagger UI](http://127.0.0.1:18080/swagger-ui.html) | 기존 API와 `GET /api/beaches/{beachId}/reservation-count` |
 | [Mailpit](http://127.0.0.1:18025) | 이메일 인증 링크. 직접 가입해도 여기서 인증할 수 있습니다. |
 | [RabbitMQ](http://127.0.0.1:15673) | Queues and Streams에서 작업 큐와 실패 큐(DLQ)를 확인합니다. |
@@ -72,6 +72,10 @@ flowchart LR
 ```
 
 각 실험은 한 번에 하나씩 실행합니다. 측정 중에는 직접 예약하거나 메시지를 재발행하지 마세요. `train`과 `stress`는 결과를 Git에서 제외한 `.lab/reports/`에 저장합니다. [실습 가이드](LOAD.md)에서 측정 방식과 장애별 판정 기준을 확인할 수 있습니다.
+
+기본 실행은 예약과 취소 각 1회입니다. `--repeat`으로 반복 횟수를 지정하면 2회부터 예열 1회가 추가됩니다. 요청 단위 HTTP 시간과 회차 단위 Redis 반영·처리 완료 대기를 구분해 p50·p95·p99와 최댓값을 표시합니다. `./lab kube stress`에서도 반복 측정할 수 있습니다. `./lab report`에 같은 조건으로 끝낸 반복 실험의 요약 JSON들을 전달하면 원자료에서 백분위를 다시 계산합니다.
+
+Grafana의 예약·취소 패널은 최근 1분간 성공한 요청의 **서버 처리 시간**을 보여줍니다. [Prometheus 규칙](monitoring/latency.yml)이 각 Pod의 히스토그램 증가량을 구간별로 합산합니다. 오른쪽 축은 추정 요청 수입니다. 트래픽이 없으면 그래프가 비고, p95는 20건, p99는 100건 이상일 때 나타납니다. `stress`는 클라이언트에서 요청별 시간을 직접 재므로 두 값은 차이가 날 수 있습니다.
 
 ### 집계 API
 
@@ -167,7 +171,7 @@ JDK 21과 Docker가 있으면 아래 명령으로 기존 테스트와 [실험 �
 python3 -B -m unittest discover -s deploy/lab/scripts
 docker run --rm --entrypoint /bin/promtool \
   -v "$PWD/deploy/lab/monitoring:/etc/prometheus:ro" -w /etc/prometheus \
-  prom/prometheus:v3.5.0 test rules alerts.test.yml
+  prom/prometheus:v3.5.0 test rules alerts.test.yml latency.test.yml
 ```
 
 실험 코드와 의존성은 별도 Gradle 소스 세트에 있습니다. `build/libs/beach-infra-lab.jar`는 실험 프로필로 실행하고, 일반 `bootJar`에는 Kafka·RabbitMQ 클라이언트, Resilience4j 회로 차단기와 실험용 마이그레이션이 들어가지 않습니다. [환경 설정](../../src/lab/resources/application-lab.yml) · [Compose](compose.yml) · [Kustomize](kustomization.yaml)

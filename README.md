@@ -21,6 +21,8 @@ Spring Boot 백엔드와 배포·모니터링 설정을 담은 저장소입니�
 ./lab down                        # Compose 종료, 데이터 보존
 ```
 
+`./lab stress`는 예약과 취소의 HTTP p50·p95·p99를 보여줍니다. Redis 반영과 처리 완료 대기까지 비교하려면 [반복 측정 방법과 표본 수](./deploy/lab/LOAD.md#중앙값과-느린-요청을-함께-보기)를 확인하세요.
+
 Bash, Docker Compose, OpenSSL, Python 3.9 이상이 필요합니다. 외부 메일·클라우드 키는 필요 없습니다.
 [부하 실습과 실측 결과](./deploy/lab/LOAD.md) · [실험 가이드와 Kubernetes 실행법](./deploy/lab/README.md) · [예약 대시보드](http://127.0.0.1:13000/d/beach-reservations) · [Swagger](http://127.0.0.1:18080/swagger-ui.html)
 
