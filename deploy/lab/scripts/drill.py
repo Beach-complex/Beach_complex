@@ -5,7 +5,7 @@ import subprocess
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
-from check import MGMT, request, sign_in, wait_for
+from check import API, MGMT, request, sign_in, wait_for
 
 
 def metric(name, result=None):
@@ -16,6 +16,14 @@ def metric(name, result=None):
 
 @contextmanager
 def offline(service):
+    if service not in ("kafka", "rabbitmq", "redis"):
+        raise ValueError("Only local lab brokers and Redis can be interrupted")
+    port = subprocess.check_output(["./lab", "compose", "port", "app", "8080"], text=True)
+    running = subprocess.check_output(
+        ["./lab", "compose", "ps", "--status", "running", "--services"], text=True
+    )
+    if API != "http://" + port.strip() or service not in running.splitlines():
+        raise RuntimeError("Check the running lab services and configured local ports first")
     try:
         subprocess.run(["./lab", "compose", "stop", service], check=True)
         yield
@@ -27,6 +35,16 @@ def main():
     if request("/actuator/health", base=MGMT)["status"] != "UP":
         raise RuntimeError("Start all dependencies before running the drill")
     token = sign_in()
+    try:
+        run_drill(token)
+    finally:
+        # A failed recovery assertion must not strand a booking of this temporary user.
+        for booking in request("/api/beaches/reservations", token=token):
+            path = f"/api/beaches/{booking['beachId']}/reservations/{booking['reservationId']}"
+            request(path, method="DELETE", token=token, expected=204)
+
+
+def run_drill(token):
     beach = next(b for b in request("/api/beaches") if b["code"] == "GWANGALLI")
     prefix = "/api/beaches/" + beach["id"]
     day = datetime.now(timezone.utc).date() + timedelta(days=1 + secrets.randbelow(365))

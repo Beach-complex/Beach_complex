@@ -116,6 +116,7 @@ services:
       - --storage.tsdb.retention.size=256MB
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
       - promdata:/prometheus
     ports:
       - "127.0.0.1:${LAB_PROM_PORT:-19090}:9090"

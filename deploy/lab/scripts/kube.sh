@@ -32,8 +32,13 @@ else
   echo "No lab cluster. Run ./lab kube up first." >&2
   exit 1
 fi
-kind get kubeconfig --name "$cluster" > "$KUBECONFIG"
-chmod 600 "$KUBECONFIG"
+# Concurrent status/check commands must never expose an empty or partial config.
+(
+  config=$(mktemp .lab/kubeconfig.XXXXXX)
+  trap 'rm -f "$config"' EXIT
+  kind get kubeconfig --name "$cluster" > "$config"
+  mv "$config" "$KUBECONFIG"
+)
 
 k() {
   kubectl --context "kind-$cluster" --namespace "$namespace" "$@"
@@ -74,9 +79,10 @@ deploy() {
 forward() {
   local service=$1
   shift
-  local log_file="$port_logs/$service"
+  local log_file="$port_logs/${service##*/}"
+  if [[ "$service" != pod/* ]]; then service="service/$service"; fi
   kubectl --context "kind-$cluster" -n "$namespace" port-forward --address 127.0.0.1 \
-    "service/$service" "$@" > "$log_file" 2>&1 &
+    "$service" "$@" > "$log_file" 2>&1 &
   local pid=$!
   pids+=("$pid")
   for ((i=0; i<100; i++)); do
@@ -105,13 +111,29 @@ case "$action" in
     [[ ${2:-} =~ ^[1-3]$ ]] || { echo 'Usage: ./lab kube scale 1|2|3' >&2; exit 2; }
     k scale deployment/app --replicas="$2"
     k rollout status deployment/app --timeout=180s ;;
-  check|burst|forward)
+  check|burst|stress|forward)
     port_logs=$(mktemp -d)
     pids=()
     trap stop_forwarding EXIT
     trap 'exit 130' INT TERM
     export LAB_API_PORT=28080 LAB_MANAGEMENT_PORT=28081 LAB_MAIL_PORT=28025
     export LAB_PROM_PORT=29090 LAB_GRAFANA_PORT=23000
+    if [[ $action == stress ]]; then
+      # A Service port-forward pins every connection to one pod. Forward each replica instead.
+      k rollout status deploy/app --timeout=120s
+      pod_names=$(k get pods -l app=beach-api --field-selector=status.phase=Running \
+        -o go-template='{{range .items}}{{if not .metadata.deletionTimestamp}}pod/{{.metadata.name}}{{"\n"}}{{end}}{{end}}')
+      export LAB_KIND_PODS=0
+      for pod in $pod_names; do
+        port=$((28080 + 2 * LAB_KIND_PODS))
+        forward "$pod" "$port:8080" "$((port + 1)):8081"
+        LAB_KIND_PODS=$((LAB_KIND_PODS + 1))
+      done
+      [[ $LAB_KIND_PODS -ge 1 ]] || { echo "No running API pods" >&2; exit 1; }
+      forward mailpit 28025:8025
+      python3 -Bu deploy/lab/scripts/stress.py "${@:2}"
+      exit
+    fi
     forward app 28080:8080 28081:8081
     forward mailpit 28025:8025
     forward prometheus 29090:9090
@@ -124,5 +146,5 @@ case "$action" in
       echo 'Mailpit :28025 | Grafana :23000 | Prometheus :29090 | RabbitMQ :25673 (Ctrl+C to stop)'
       wait
     fi ;;
-  *) echo "Usage: ./lab kube up|status|check|burst|scale|forward|down" >&2; exit 2 ;;
+  *) echo "Usage: ./lab kube up|status|check|burst|stress|scale|forward|down" >&2; exit 2 ;;
 esac

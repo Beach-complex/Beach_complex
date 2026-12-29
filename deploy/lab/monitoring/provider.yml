@@ -3,5 +3,6 @@ providers:
   - name: Beach Lab
     type: file
     allowUiUpdates: false
+    updateIntervalSeconds: 30
     options:
       path: /etc/grafana/lab

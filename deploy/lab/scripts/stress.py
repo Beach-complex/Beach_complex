@@ -1,0 +1,286 @@
+"""Measure HTTP responses and asynchronous projection separately on the local lab."""
+
+import argparse
+import json
+import math
+import secrets
+import signal
+import subprocess
+import sys
+import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
+from datetime import datetime, timedelta, timezone
+from http.client import HTTPConnection, HTTPException
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from check import MGMT, request, sign_in, wait_for
+from drill import offline
+from observe import APIS, PODS, database, group_lag, metrics, visible
+
+now = time.monotonic
+FAULT_SIGNAL = {"kafka": "publish_retry", "rabbitmq": "bridge_retry", "redis": "requeued"}
+
+
+def percentile(values, quantile):
+    return round(sorted(values)[math.ceil(len(values) * quantile) - 1], 2)
+
+
+def wave(jobs, workers):
+    """Closed loop, one keep-alive connection per worker. Never retry a timed-out write."""
+
+    def client(index):
+        port = urlsplit(APIS[index % len(APIS)]).port
+        connection = HTTPConnection("127.0.0.1", port, timeout=10)
+        headers = {"Content-Type": "application/json"}
+        results = []
+        try:
+            for method, path, body, token in jobs[index::workers]:
+                headers["Authorization"] = "Bearer " + token
+                started = now()
+                try:
+                    connection.request(method, path, body=body, headers=headers)
+                    response = connection.getresponse()
+                    response.read()
+                    status = str(response.status)
+                except (OSError, HTTPException) as error:
+                    status = type(error).__name__
+                    connection.close()
+                results.append((status, (now() - started) * 1000))
+            return results
+        finally:
+            connection.close()
+
+    started = now()
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = [item for group in pool.map(client, range(workers)) for item in group]
+    ended = now()
+    latencies = [latency for _, latency in results]
+    return {
+        "requests": len(results),
+        "statuses": dict(Counter(code for code, _ in results)),
+        "http_ms": round((ended - started) * 1000, 2),
+        "rps": round(len(results) / (ended - started), 1),
+        "p50_ms": percentile(latencies, 0.5),
+        "p95_ms": percentile(latencies, 0.95),
+        "p99_ms": percentile(latencies, 0.99),
+    }, ended
+
+
+def create_jobs(day, assignments, tokens):
+    start = datetime.combine(day, datetime.min.time())
+    return [
+        (
+            "POST",
+            f"/api/beaches/{beach}/reservations",
+            json.dumps({"reservedAtUtc": (start + timedelta(seconds=i)).isoformat() + "Z"}),
+            tokens[i % len(tokens)],
+        )
+        for i, beach in enumerate(assignments)
+    ]
+
+
+def cancel_jobs(tokens):
+    return [
+        ("DELETE", f"/api/beaches/{b['beachId']}/reservations/{b['reservationId']}", None, token)
+        for token in tokens
+        for b in request("/api/beaches/reservations", token=token)
+    ]
+
+
+def targets(initial, counts, step):
+    return {
+        beach: (revision + step * counts[beach], total + (2 - step) * counts[beach])
+        for beach, (revision, total) in initial.items()
+    }
+
+
+def finished(delta, count):
+    return (
+        delta["pending"] == 0
+        and delta["published"] >= count
+        and delta["bridged"] >= count
+        and delta["applied"] + delta["ignored"] >= count
+    )
+
+
+def verify_outage(fault, before, day, expected, count):
+    signal_name = FAULT_SIGNAL[fault]
+
+    def progress():
+        sample = metrics()
+        sample.subtract(before)
+        if sample[signal_name] > 0:
+            return dict(sample)
+        return None
+
+    delta = wait_for(signal_name, progress, timeout=45)
+    if database(day, expected) != expected:
+        raise RuntimeError("Incorrect database state during outage")
+    if fault == "kafka" and delta["pending"] != count:
+        raise RuntimeError("Lost an unconfirmed outbox record")
+    if fault == "rabbitmq":
+        wait_for("Kafka group lag to include every reservation", lambda: group_lag() == count)
+        delta["uncommitted"] = count
+        print(f"  Kafka group · {count} uncommitted records")
+    if fault == "redis":
+        for phase in ("first", "repeat"):
+            start = now()
+            if not visible(day, expected, "POSTGRES"):
+                raise RuntimeError("Missing PostgreSQL fallback while Redis is offline")
+            duration = round((now() - start) * 1000, 2)
+            delta[f"fallback_{phase}_ms"] = duration
+            print(f"  {phase} PostgreSQL fallback × {len(expected)} in {duration} ms")
+        delta["bypassed"] = metrics()["bypassed"] - before["bypassed"]
+        if len(expected) > 1 and not delta["bypassed"]:
+            raise RuntimeError("Redis circuit did not bypass repeated failed reads")
+    print(f"  {fault} stopped · {signal_name} +{delta[signal_name]} · DB ✓")
+    return delta
+
+
+def measure(jobs, workers, day, expected, fault=None):
+    before = metrics()
+    if before["pending"]:
+        raise RuntimeError("Outbox is busy. Finish other lab exercises first")
+    with offline(fault) if fault else nullcontext():
+        report, ended = wave(jobs, workers)
+        code = "201" if jobs[0][0] == "POST" else "204"
+        if report["statuses"] != {code: len(jobs)}:
+            raise RuntimeError(f"Unexpected response counts: {report['statuses']}")
+        sample = metrics()
+        at_end = sample.copy()
+        at_end.subtract(before)
+        report["after_http"] = dict(at_end)
+        print(
+            f"  {jobs[0][0]} × {len(jobs)}   {report['rps']} req/s   p95 {report['p95_ms']} ms"
+            f"   pending {at_end['pending']}   Kafka {at_end['published']}   RabbitMQ {at_end['bridged']}"
+        )
+        if fault:
+            report["during_fault"] = verify_outage(fault, before, day, expected, len(jobs))
+            restoring = now()
+    if fault:
+        sample = metrics()
+    while True:
+        delta = sample.copy()
+        delta.subtract(before)
+        if delta["rejected"] or min(delta.values()) < 0:
+            raise RuntimeError("Counter reset or dead letter during the run")
+        if "visible_ms" not in report and visible(day, expected):
+            report["visible_ms"] = round((now() - ended) * 1000, 2)
+        if "visible_ms" in report and finished(delta, len(jobs)):
+            break
+        if now() - ended > 150:
+            raise RuntimeError(f"Projection timed out: {dict(delta)}")
+        time.sleep(0.05)
+        sample = metrics()
+    report["drain_ms"] = round((now() - ended) * 1000, 2)
+    if fault:
+        report["recovery_ms"] = round((now() - restoring) * 1000, 2)
+        print(f"  Recovery from start command: {report['recovery_ms']} ms")
+        wait_for("Kafka consumer group to commit all records", lambda: group_lag() == 0)
+        report["final_group_lag"] = 0
+    report["pipeline"] = dict(delta)
+    if database(day, expected) != expected or not visible(day, expected):
+        raise RuntimeError("Reservations, daily counts and Redis do not agree")
+    print(
+        f"  Redis +{report['visible_ms']} ms   drained +{report['drain_ms']} ms"
+        f"   applied {delta['applied']}   ignored {delta['ignored']}   DB ✓"
+    )
+    return report
+
+
+def accounts(users):
+    if request("/actuator/health", base=MGMT)["status"] != "UP":
+        raise RuntimeError("Run ./lab verify before the experiment")
+    if metrics()["pending"]:
+        raise RuntimeError("Wait for the previous exercise to drain")
+    return [sign_in() for _ in range(users)]
+
+
+def run(args, tokens, day=None):
+    beaches = sorted(b["id"] for b in request("/api/beaches"))
+    if args.shape == "hot":
+        beaches = beaches[:1]
+    assignments = [beaches[i % len(beaches)] for i in range(args.count)]
+    counts = Counter(assignments)
+    if day is None:
+        day = datetime.now(timezone.utc).date() + timedelta(days=366 + secrets.randbelow(3650))
+    initial = database(day, counts)
+    print(
+        f"{args.shape} · {len(counts)} buckets · accounts {args.users} · {args.workers} workers · {len(APIS)} app(s)"
+    )
+    report = {
+        "shape": args.shape,
+        "workers": args.workers,
+        "count": args.count,
+        "buckets": len(counts),
+        "kind_pods": PODS,
+        "users": args.users,
+        "fault": args.fault,
+    }
+    try:
+        report["create"] = measure(
+            create_jobs(day, assignments, tokens),
+            args.workers,
+            day,
+            targets(initial, counts, 1),
+            args.fault,
+        )
+        cancellations = cancel_jobs(tokens)
+        if len(cancellations) != args.count:
+            raise RuntimeError("Booking list does not match the successful responses")
+        report["cancel"] = measure(cancellations, args.workers, day, targets(initial, counts, 2))
+    finally:
+        # Authentication is unique to this run. Never truncate or clean other users' data.
+        leftovers = cancel_jobs(tokens)
+        if leftovers:
+            wave(leftovers, min(args.workers, 8))
+            if cancel_jobs(tokens):
+                raise RuntimeError("Could not clean up the synthetic user's reservations")
+    return report
+
+
+def save_report(name, report):
+    path = Path(".lab/reports") / datetime.now(timezone.utc).strftime(
+        f"%Y%m%dT%H%M%S%fZ-{name}.json"
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def interrupted(signum, frame):
+    raise KeyboardInterrupt
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--count", type=int, default=600)
+    parser.add_argument("--workers", type=int, default=24)
+    parser.add_argument("--shape", choices=("hot", "spread"), default="hot")
+    parser.add_argument("--users", type=int, default=1, help="1–8 real Mailpit-verified accounts")
+    parser.add_argument(
+        "--fault",
+        choices=tuple(FAULT_SIGNAL),
+        help="Stop a lab service during creation (Compose only)",
+    )
+    args = parser.parse_args()
+    if args.fault and PODS:
+        parser.error("Fault injection is available only in the isolated Compose project")
+    if not 1 <= args.users <= min(args.count, 8):
+        parser.error("Require 1 <= users <= min(8, count)")
+    if not 1 <= args.workers <= min(64, args.count) or args.count > 5000:
+        parser.error("Require 1 <= workers <= 64, workers <= count <= 5000")
+    signal.signal(signal.SIGTERM, interrupted)
+    report = run(args, accounts(args.users))
+    path = save_report("stress", report)
+    print(f"OK  +{2 * args.count} revisions in total, counts restored · {path}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+        sys.exit(f"FAILED  {error}")

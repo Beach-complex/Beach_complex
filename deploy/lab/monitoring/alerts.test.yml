@@ -1,0 +1,49 @@
+rule_files: [alerts.yml]
+evaluation_interval: 5s
+tests:
+  - interval: 5s
+    input_series:
+      - series: 'beach_lab_outbox_oldest_seconds{instance="one"}'
+        values: '0 5 10 15 20 0'
+      - series: 'beach_lab_outbox_oldest_seconds{instance="two"}'
+        values: '0 5 10 15 20 0'
+      - series: 'beach_lab_bridge_total{result="retry"}'
+        values: '0 0 0 5 5 5'
+      - series: 'beach_lab_projection_total{result="requeued"}'
+        values: '0 0 0 0 1 1'
+      - series: 'rabbitmq_queue_messages_ready{queue="beach.reservations.project.v1.dlq"}'
+        values: '0 0 0 0 1 0'
+    alert_rule_test:
+      - eval_time: 15s
+        alertname: BeachOutboxStalled
+        exp_alerts: []
+      - eval_time: 20s
+        alertname: BeachOutboxStalled
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "가장 오래된 예약이 10초 넘게 Kafka 발행 확인을 기다립니다."
+      - eval_time: 25s
+        alertname: BeachOutboxStalled
+        exp_alerts: []
+      - eval_time: 20s
+        alertname: BeachBridgeRetrying
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "최근 1분 동안 RabbitMQ 전달을 재시도했습니다. 브로커와 큐 라우팅을 확인하세요."
+      - eval_time: 20s
+        alertname: BeachProjectionRetrying
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "최근 1분 동안 집계 작업이 큐로 돌아갔습니다. Redis 연결을 확인하세요."
+      - eval_time: 20s
+        alertname: BeachDeadLetters
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "실패 큐에 격리된 메시지가 있습니다. 스키마와 오류 로그를 확인하세요."
+      - eval_time: 25s
+        alertname: BeachDeadLetters
+        exp_alerts: []

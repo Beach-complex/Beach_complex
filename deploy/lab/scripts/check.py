@@ -7,6 +7,7 @@ import secrets
 import sys
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -93,9 +94,35 @@ def verify_monitoring():
         'projection_total{result="applied"}',
     ):
         wait_for(metric, lambda metric=metric: query("sum(beach_lab_" + metric + ") >= 2"))
-    dashboard = request("/api/dashboards/uid/beach-reservations", base=GRAFANA)
-    if not dashboard["dashboard"]["panels"]:
-        raise RuntimeError("Grafana dashboard not provisioned")
+
+    def alert_rules_ready():
+        groups = request("/api/v1/rules?type=alert", base=PROM)["data"]["groups"]
+        ready = {
+            rule["name"] for group in groups for rule in group["rules"] if rule["health"] == "ok"
+        }
+        return {
+            "BeachOutboxStalled",
+            "BeachBridgeRetrying",
+            "BeachProjectionRetrying",
+            "BeachDeadLetters",
+        } <= ready
+
+    wait_for("four healthy Prometheus alert rules", alert_rules_ready)
+    source = Path(__file__).resolve().parents[1] / "monitoring" / "reservations.json"
+    expected = json.loads(source.read_text(encoding="utf-8"))["panels"]
+
+    def queries(panels):
+        return {target["expr"] for panel in panels for target in panel["targets"]}
+
+    def current_dashboard():
+        dashboard = request("/api/dashboards/uid/beach-reservations", base=GRAFANA)
+        if queries(expected) == queries(dashboard["dashboard"]["panels"]):
+            return dashboard
+        return None
+
+    dashboard = wait_for(
+        "current Grafana dashboard (try ./lab compose restart grafana)", current_dashboard
+    )
     # Go through Grafana too: a provisioned dashboard can still point at a broken data source.
     proxy = "/api/datasources/proxy/uid/beach-lab-prometheus/api/v1/query?"
     for panel in dashboard["dashboard"]["panels"]:
@@ -105,7 +132,9 @@ def verify_monitoring():
                 target["legendFormat"],
                 lambda route=route: request(route, base=GRAFANA)["data"]["result"],
             )
-    print("OK  Prometheus scraped both services, all Grafana panel queries returned data")
+    print(
+        f"OK  Prometheus scraped both services, 4 alert rules healthy, {len(expected)} Grafana panels checked"
+    )
 
 
 def main():

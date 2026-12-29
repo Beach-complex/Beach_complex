@@ -462,6 +462,225 @@
           "legendFormat": "실패 격리"
         }
       ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "PostgreSQL · 가장 오래된 발행 대기",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "beach-lab-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "lineInterpolation": "stepAfter"
+          },
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(beach_lab_outbox_oldest_seconds)",
+          "legendFormat": "대기 시간"
+        }
+      ],
+      "description": "선점 중인 작업도 포함합니다. 예약 수가 적더라도 한 건이 오래 멈추면 값이 커집니다."
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Kafka · 파티션별 미커밋 레코드",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "beach-lab-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 21,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "lineInterpolation": "stepAfter"
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (partition) (beach_lab_kafka_group_lag >= 0)",
+          "legendFormat": "파티션 {{partition}}"
+        }
+      ],
+      "description": "토픽의 끝과 소비자 그룹의 커밋 위치 차이입니다. RabbitMQ 확인 대기 중인 작업도 포함합니다. Kafka 연결이 끊기면 측정값이 비어 있습니다."
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "단계별 처리량 · 최근 1분",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "beach-lab-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 29,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "lineInterpolation": "stepAfter"
+          },
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(beach_lab_publish_total{result=\"confirmed\"}[1m]))",
+          "legendFormat": "Kafka 발행"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(beach_lab_bridge_total{result=\"confirmed\"}[1m]))",
+          "legendFormat": "RabbitMQ 전달"
+        },
+        {
+          "refId": "C",
+          "expr": "sum(rate(beach_lab_projection_total{result=~\"applied|ignored\"}[1m]))",
+          "legendFormat": "Redis 처리"
+        }
+      ],
+      "description": "확인된 메시지 기준입니다. Redis 처리는 이전 버전과 중복을 건너뛴 횟수도 포함합니다."
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Redis · 조회 회로 차단기",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "beach-lab-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 29,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "lineInterpolation": "stepAfter"
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(beach_lab_read_circuit_open)",
+          "legendFormat": "차단 또는 복구 확인 중인 앱"
+        },
+        {
+          "refId": "B",
+          "expr": "round(sum(increase(beach_lab_read_bypassed_total[1m])))",
+          "legendFormat": "최근 1분 우회 조회"
+        }
+      ],
+      "description": "앱마다 독립적으로 차단합니다. 우회 중에는 PostgreSQL로 조회하고 RabbitMQ 워커는 계속 재시도합니다."
     }
   ]
 }

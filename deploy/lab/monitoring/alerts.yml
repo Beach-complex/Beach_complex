@@ -1,0 +1,24 @@
+groups:
+  - name: beach-reservations
+    rules:
+      - alert: BeachOutboxStalled
+        expr: max(beach_lab_outbox_oldest_seconds) > 10
+        for: 5s
+        labels: {severity: warning}
+        annotations:
+          summary: "가장 오래된 예약이 10초 넘게 Kafka 발행 확인을 기다립니다."
+      - alert: BeachBridgeRetrying
+        expr: sum(increase(beach_lab_bridge_total{result="retry"}[1m])) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "최근 1분 동안 RabbitMQ 전달을 재시도했습니다. 브로커와 큐 라우팅을 확인하세요."
+      - alert: BeachProjectionRetrying
+        expr: sum(increase(beach_lab_projection_total{result="requeued"}[1m])) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "최근 1분 동안 집계 작업이 큐로 돌아갔습니다. Redis 연결을 확인하세요."
+      - alert: BeachDeadLetters
+        expr: max(rabbitmq_queue_messages_ready{queue="beach.reservations.project.v1.dlq"}) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: "실패 큐에 격리된 메시지가 있습니다. 스키마와 오류 로그를 확인하세요."

@@ -9,6 +9,9 @@ usage() {
 ./lab up                 Build and start the isolated Docker Compose stack
 ./lab check              Verify signup, Mailpit, login, reservation, cancellation and metrics
 ./lab burst              Create and cancel 24 bookings with 8 concurrent clients
+./lab audit [--history]  Compare reservations, counts, Redis, queues and Kafka history
+./lab train [OPTIONS]    Find and validate a concurrency level under latency targets
+./lab stress [OPTIONS]   Benchmark HTTP and projection lag, see ./lab stress --help
 ./lab drill              Stop and restore lab Kafka, RabbitMQ and Redis to test recovery
 ./lab verify             Start the stack and run the checks
 ./lab status             Show service health and local URLs
@@ -18,7 +21,7 @@ usage() {
 ./lab compose ARGS...    Run Docker Compose in the lab project
 ./lab down               Stop the lab and keep its data
 ./lab reset --yes        Stop the lab and delete only its Compose volumes
-./lab kube up|check|burst|status|forward|down   Operate a dedicated local kind cluster
+./lab kube up|check|burst|stress|status|forward|down   Operate a dedicated local kind cluster
 ./lab kube scale 1|2|3   Change the number of app pods
 USAGE
 }
@@ -59,10 +62,25 @@ action=${1:-help}
 if (( $# > 0 )); then shift; fi
 case "$action" in
   help|-h|--help) usage; exit 0 ;;
+  stress|train|audit)
+    if [[ ${1:-} != -h && ${1:-} != --help && ! -f "$env_file" ]]; then
+      echo "Run ./lab up first." >&2
+      exit 1
+    fi ;;
   up|verify|kube) ensure_env ;;
   status|logs|replay|events|compose|check|burst|drill|down|reset)
     [[ -f "$env_file" ]] || { echo "Run ./lab up first." >&2; exit 1; } ;;
   *) usage >&2; exit 2 ;;
+esac
+
+# A simultaneous workload would invalidate the shared counters and fault checks.
+case "$action" in
+  check|burst|stress|train|audit|drill|verify)
+    if command -v flock >/dev/null && [[ ${1:-} != -h && ${1:-} != --help ]]; then
+      mkdir -p -m 700 .lab
+      exec 9> .lab/compose-experiment.lock
+      flock -n 9 || { echo "Another lab experiment is running in this checkout." >&2; exit 1; }
+    fi ;;
 esac
 
 case "$action" in
@@ -72,6 +90,7 @@ case "$action" in
     if [[ $action = verify ]]; then python3 -Bu deploy/lab/scripts/check.py; fi ;;
   check) python3 -Bu deploy/lab/scripts/check.py ;;
   burst) python3 -Bu deploy/lab/scripts/burst.py ;;
+  stress|train|audit) LAB_KIND_PODS=0 python3 -Bu "deploy/lab/scripts/$action.py" "$@" ;;
   drill) python3 -Bu deploy/lab/scripts/drill.py ;;
   status) compose ps; urls ;;
   logs) compose logs -f --tail 120 "${1:-app}" ;;
