@@ -1,6 +1,10 @@
 package com.beachcheck.lab;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.amqp.core.Message;
@@ -9,6 +13,7 @@ import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.QueueBuilder;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
+import org.springframework.amqp.rabbit.core.RabbitOperations;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -23,6 +28,8 @@ import org.springframework.util.backoff.FixedBackOff;
 @Profile("lab")
 class LabMessaging {
   static final String TOPIC = "beach.reservations.daily.v1";
+  static final int PARTITIONS = 3;
+  static final String GROUP = "beach-projection-bridge-v1";
   static final String QUEUE = "beach.reservations.project.v1";
   static final String DEAD_LETTER_QUEUE = QUEUE + ".dlq";
 
@@ -36,7 +43,7 @@ class LabMessaging {
 
   @Bean
   NewTopic reservationTopic() {
-    return TopicBuilder.name(TOPIC).partitions(3).replicas(1).build();
+    return TopicBuilder.name(TOPIC).partitions(PARTITIONS).replicas(1).build();
   }
 
   @Bean
@@ -59,26 +66,51 @@ class LabMessaging {
     return new DefaultErrorHandler(new FixedBackOff(2000, FixedBackOff.UNLIMITED_ATTEMPTS));
   }
 
-  @KafkaListener(topics = TOPIC, groupId = "beach-projection-bridge-v1")
-  void dispatch(ConsumerRecord<String, byte[]> record) throws Exception {
+  // Kafka commits the poll only after every persistent delivery is routed and confirmed.
+  // A partial failure replays the poll. Redis fences duplicates by beach/day revision.
+  @KafkaListener(topics = TOPIC, groupId = GROUP, batch = "true")
+  void dispatch(List<ConsumerRecord<String, byte[]>> records) {
+    try {
+      // Keep a single channel for the poll. Sending on independent channels can reorder
+      // snapshots of the same key even with just one bridge and one worker.
+      rabbit.invoke(channel -> forward(channel, records));
+      metrics.dispatched.increment(records.size());
+    } catch (RuntimeException failure) {
+      metrics.dispatchRetries.increment(records.size());
+      throw failure;
+    }
+  }
+
+  private Void forward(RabbitOperations channel, List<ConsumerRecord<String, byte[]>> records) {
+    var receipts = new ArrayList<CorrelationData>(records.size());
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    for (var record : records) {
+      var receipt = new CorrelationData();
+      channel.send("", QUEUE, task(record), receipt);
+      receipts.add(receipt);
+    }
+    try {
+      for (var receipt : receipts) {
+        long remaining = Math.max(0, deadline - System.nanoTime());
+        if (!receipt.getFuture().get(remaining, TimeUnit.NANOSECONDS).isAck()
+            || receipt.getReturned() != null) {
+          throw new IllegalStateException("RabbitMQ did not route the projection");
+        }
+      }
+      return null;
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("Interrupted waiting for RabbitMQ", interrupted);
+    } catch (ExecutionException | TimeoutException failure) {
+      throw new IllegalStateException("RabbitMQ confirmation failed", failure);
+    }
+  }
+
+  private Message task(ConsumerRecord<String, byte[]> record) {
     MessageProperties properties = new MessageProperties();
     properties.setContentType(MessageProperties.CONTENT_TYPE_JSON);
     properties.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
     properties.setMessageId(record.partition() + "-" + record.offset());
-    Message task = new Message(record.value() == null ? new byte[0] : record.value(), properties);
-    CorrelationData receipt = new CorrelationData();
-    try {
-      rabbit.send("", QUEUE, task, receipt);
-      if (!receipt.getFuture().get(5, TimeUnit.SECONDS).isAck() || receipt.getReturned() != null) {
-        throw new IllegalStateException("RabbitMQ did not route the projection");
-      }
-      metrics.dispatched.increment();
-    } catch (Exception failure) {
-      metrics.dispatchRetries.increment();
-      if (failure instanceof InterruptedException) {
-        Thread.currentThread().interrupt();
-      }
-      throw failure;
-    }
+    return new Message(record.value() == null ? new byte[0] : record.value(), properties);
   }
 }

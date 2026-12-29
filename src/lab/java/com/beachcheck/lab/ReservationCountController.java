@@ -2,6 +2,8 @@ package com.beachcheck.lab;
 
 import com.beachcheck.global.exception.ApiException;
 import com.beachcheck.global.exception.ErrorCode;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -21,11 +23,17 @@ class ReservationCountController {
   private final StringRedisTemplate redis;
   private final JdbcTemplate jdbc;
   private final LabMetrics metrics;
+  private final CircuitBreaker redisReadCircuit;
 
-  ReservationCountController(StringRedisTemplate redis, JdbcTemplate jdbc, LabMetrics metrics) {
+  ReservationCountController(
+      StringRedisTemplate redis,
+      JdbcTemplate jdbc,
+      LabMetrics metrics,
+      CircuitBreaker redisReadCircuit) {
     this.redis = redis;
     this.jdbc = jdbc;
     this.metrics = metrics;
+    this.redisReadCircuit = redisReadCircuit;
   }
 
   @GetMapping("/api/beaches/{beachId}/reservation-count")
@@ -34,9 +42,12 @@ class ReservationCountController {
       @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
     try {
       List<String> fields =
-          redis
-              .<String, String>opsForHash()
-              .multiGet(ReservationCount.key(beachId, date), List.of("revision", "confirmed"));
+          redisReadCircuit.executeSupplier(
+              () ->
+                  redis
+                      .<String, String>opsForHash()
+                      .multiGet(
+                          ReservationCount.key(beachId, date), List.of("revision", "confirmed")));
       if (fields.get(0) != null && fields.get(1) != null) {
         CountResponse result =
             new CountResponse(
@@ -48,6 +59,8 @@ class ReservationCountController {
         metrics.redisReads.increment();
         return result;
       }
+    } catch (CallNotPermittedException open) {
+      metrics.bypassed.increment();
     } catch (DataAccessException | NumberFormatException error) {
       metrics.readErrors.increment();
     }

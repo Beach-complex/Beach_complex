@@ -20,6 +20,7 @@ class LabMetrics {
   final Counter redisReads;
   final Counter postgresReads;
   final Counter readErrors;
+  final Counter bypassed;
 
   LabMetrics(MeterRegistry registry) {
     published = registry.counter("beach.lab.publish", "result", "confirmed");
@@ -33,5 +34,6 @@ class LabMetrics {
     redisReads = registry.counter("beach.lab.read", "source", "redis");
     postgresReads = registry.counter("beach.lab.read", "source", "postgres");
     readErrors = registry.counter("beach.lab.read.errors");
+    bypassed = registry.counter("beach.lab.read.bypassed");
   }
 }

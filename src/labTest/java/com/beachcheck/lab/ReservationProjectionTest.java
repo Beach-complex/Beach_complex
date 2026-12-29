@@ -37,7 +37,8 @@ class ReservationProjectionTest {
       new ObjectMapper()
           .findAndRegisterModules()
           .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-  private final LabMetrics metrics = new LabMetrics(new SimpleMeterRegistry());
+  private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+  private final LabMetrics metrics = new LabMetrics(registry);
 
   @BeforeAll
   static void connect() {
@@ -63,7 +64,9 @@ class ReservationProjectionTest {
     projection.project(cancelled);
 
     var jdbc = mock(JdbcTemplate.class);
-    var api = new ReservationCountController(redis, jdbc, metrics);
+    var api =
+        new ReservationCountController(
+            redis, jdbc, metrics, new RedisResilience().redisReadCircuit(registry));
     assertThat(api.count(beach, day))
         .isEqualTo(new ReservationCountController.CountResponse(beach, day, 2, 0, "REDIS"));
     verifyNoInteractions(jdbc);

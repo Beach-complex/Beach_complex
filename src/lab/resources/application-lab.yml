@@ -38,10 +38,11 @@ spring:
     consumer:
       enable-auto-commit: false
       auto-offset-reset: earliest
-      max-poll-records: 10
+      max-poll-records: 64
+      fetch-max-wait: 50ms
       value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
     listener:
-      ack-mode: record
+      ack-mode: batch
   rabbitmq:
     host: rabbitmq
     username: beach

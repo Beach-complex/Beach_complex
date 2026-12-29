@@ -154,6 +154,7 @@ configurations {
 dependencies {
     labImplementation 'org.springframework.kafka:spring-kafka'
     labImplementation 'org.springframework.boot:spring-boot-starter-amqp'
+    labImplementation 'io.github.resilience4j:resilience4j-circuitbreaker:2.3.0'
     labRuntimeOnly 'io.micrometer:micrometer-registry-prometheus'
 }
 
