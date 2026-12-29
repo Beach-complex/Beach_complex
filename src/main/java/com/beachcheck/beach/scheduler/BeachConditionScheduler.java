@@ -59,7 +59,7 @@ public class BeachConditionScheduler {
     this.mode = mode;
   }
 
-  @Scheduled(cron = "0 0/30 * * * *")
+  @Scheduled(cron = "${app.congestion.refresh-cron:0 0/30 * * * *}")
   public void refreshConditions() {
     String jobId = UUID.randomUUID().toString();
     Span jobSpan =

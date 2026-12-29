@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   로깅 표준
-  - dev/local/test/default: 사람이 읽기 좋은 평문
+  - dev/local/lab/test/default: 사람이 읽기 좋은 평문
   - prod: NDJSON (logstash-logback-encoder)
   - MDC 키 노출: traceId, spanId, userId, requestId, schedulerName, jobId
 -->
@@ -10,8 +10,8 @@
     <!-- 공통: MDC 키 노출 목록 (참조용) -->
     <property name="MDC_KEYS" value="traceId,spanId,userId,requestId,schedulerName,jobId"/>
 
-    <!-- ─────────── dev / local / test / default: 평문 ─────────── -->
-    <springProfile name="dev | local | test | default">
+    <!-- ─────────── dev / local / lab / test / default: 평문 ─────────── -->
+    <springProfile name="dev | local | lab | test | default">
         <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
             <encoder>
                 <pattern>

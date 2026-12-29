@@ -131,3 +131,45 @@ checkstyle {
     toolVersion = '10.17.0'
     configFile = file('config/checkstyle/checkstyle.xml')
 }
+
+// 실험용 클래스와 브로커 클라이언트는 일반 bootJar 및 test 클래스패스에서 제외한다.
+sourceSets {
+    lab {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+    labTest {
+        compileClasspath += sourceSets.main.output + sourceSets.lab.output
+        runtimeClasspath += sourceSets.main.output + sourceSets.lab.output
+    }
+}
+
+configurations {
+    labImplementation.extendsFrom implementation
+    labRuntimeOnly.extendsFrom runtimeOnly
+    labTestImplementation.extendsFrom labImplementation, testImplementation
+    labTestRuntimeOnly.extendsFrom labRuntimeOnly, testRuntimeOnly
+}
+
+dependencies {
+    labImplementation 'org.springframework.kafka:spring-kafka'
+    labImplementation 'org.springframework.boot:spring-boot-starter-amqp'
+    labRuntimeOnly 'io.micrometer:micrometer-registry-prometheus'
+}
+
+tasks.register('labJar', org.springframework.boot.gradle.tasks.bundling.BootJar) {
+    group = 'build'
+    description = 'Package the isolated reservation infrastructure lab'
+    mainClass = 'com.beachcheck.BeachComplexApplication'
+    targetJavaVersion = JavaVersion.VERSION_21
+    archiveFileName = 'beach-infra-lab.jar'
+    classpath sourceSets.lab.runtimeClasspath
+}
+
+tasks.register('labTest', Test) {
+    group = 'verification'
+    description = 'Test the infrastructure lab independently of the application suite'
+    useJUnitPlatform()
+    testClassesDirs = sourceSets.labTest.output.classesDirs
+    classpath = sourceSets.labTest.runtimeClasspath
+}

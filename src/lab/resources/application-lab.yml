@@ -1,0 +1,101 @@
+spring:
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+  datasource:
+    url: jdbc:postgresql://postgres:5432/beach_lab
+    username: beach
+    password: ${LAB_DB_PASSWORD}
+  flyway:
+    locations: classpath:db/migration,classpath:db/lab
+  task:
+    scheduling:
+      pool:
+        size: 3
+  data:
+    redis:
+      host: redis
+      connect-timeout: 1s
+      timeout: 1s
+  mail:
+    host: mailpit
+    port: 1025
+    properties:
+      mail:
+        smtp:
+          auth: false
+          starttls:
+            enable: false
+  kafka:
+    bootstrap-servers: kafka:9092
+    producer:
+      acks: all
+      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
+      properties:
+        enable.idempotence: true
+        delivery.timeout.ms: 10000
+        request.timeout.ms: 5000
+        max.block.ms: 3000
+    consumer:
+      enable-auto-commit: false
+      auto-offset-reset: earliest
+      max-poll-records: 10
+      value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
+    listener:
+      ack-mode: record
+  rabbitmq:
+    host: rabbitmq
+    username: beach
+    password: ${LAB_RABBIT_PASSWORD}
+    connection-timeout: 3s
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        prefetch: 8
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          initial-interval: 1s
+          multiplier: 2
+          max-attempts: 4
+
+app:
+  jwt:
+    secret: ${JWT_SECRET}
+  firebase:
+    enabled: false
+  outbox:
+    polling:
+      enabled: false
+  congestion:
+    sigv4-enabled: false
+    refresh-cron: "-"
+  mail:
+    enabled: true
+    default-from: beach@lab.test
+  email-verification:
+    from-address: beach@lab.test
+    base-url: http://127.0.0.1:${LAB_API_PORT:18080}/api/auth/verify-email
+
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,db
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+
+server:
+  shutdown: graceful
+
+logging:
+  level:
+    com.beachcheck: INFO
+    org.hibernate.SQL: WARN
+    org.apache.kafka: WARN
+    org.springframework.web.client: INFO
