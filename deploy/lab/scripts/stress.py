@@ -109,21 +109,13 @@ def finished(delta, count):
 def verify_outage(fault, before, day, expected, count):
     signal_name = FAULT_SIGNAL[fault]
 
-    def progress():
-        sample = metrics()
-        sample.subtract(before)
-        if sample[signal_name] > 0:
-            return dict(sample)
-        return None
-
-    delta = wait_for(signal_name, progress, timeout=45)
+    wait_for(signal_name, lambda: metrics()[signal_name] > before[signal_name], timeout=45)
     if database(day, expected) != expected:
         raise RuntimeError("Incorrect database state during outage")
-    if fault == "kafka" and delta["pending"] != count:
-        raise RuntimeError("Lost an unconfirmed outbox record")
+    evidence = {}
     if fault == "rabbitmq":
         wait_for("Kafka group lag to include every reservation", lambda: group_lag() == count)
-        delta["uncommitted"] = count
+        evidence["uncommitted"] = count
         print(f"  Kafka group · {count} uncommitted records")
     if fault == "redis":
         for phase in ("first", "repeat"):
@@ -131,11 +123,19 @@ def verify_outage(fault, before, day, expected, count):
             if not visible(day, expected, "POSTGRES"):
                 raise RuntimeError("Missing PostgreSQL fallback while Redis is offline")
             duration = round((now() - start) * 1000, 2)
-            delta[f"fallback_{phase}_ms"] = duration
+            evidence[f"fallback_{phase}_ms"] = duration
             print(f"  {phase} PostgreSQL fallback × {len(expected)} in {duration} ms")
-        delta["bypassed"] = metrics()["bypassed"] - before["bypassed"]
-        if len(expected) > 1 and not delta["bypassed"]:
-            raise RuntimeError("Redis circuit did not bypass repeated failed reads")
+
+    # Sample all counters together after the probes, before the service is restarted.
+    sample = metrics()
+    sample.subtract(before)
+    delta = {**sample, **evidence}
+    if fault == "kafka" and (delta["pending"] != count or delta["published"]):
+        raise RuntimeError("Unexpected acknowledgement during Kafka outage")
+    if fault == "rabbitmq" and (delta["published"] < count or delta["bridged"]):
+        raise RuntimeError("Unexpected broker progress during RabbitMQ outage")
+    if fault == "redis" and len(expected) > 1 and not delta["bypassed"]:
+        raise RuntimeError("Redis circuit did not bypass repeated failed reads")
     print(f"  {fault} stopped · {signal_name} +{delta[signal_name]} · DB ✓")
     return delta
 

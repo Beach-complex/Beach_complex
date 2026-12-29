@@ -145,6 +145,22 @@ class CalibrationTest(unittest.TestCase):
 
 
 class IsolationTest(unittest.TestCase):
+    def test_redis_outage_report_samples_after_both_fallback_probes(self):
+        counts = {"one": (1, 1), "two": (2, 2)}
+        samples = [Counter(requeued=3), Counter(requeued=3, read_errors=9, bypassed=6)]
+        with (
+            patch.object(stress, "metrics", side_effect=samples),
+            patch.object(stress, "visible", return_value=True) as visible,
+            patch.object(stress, "database", return_value=counts),
+            redirect_stdout(io.StringIO()),
+        ):
+            before = Counter(requeued=2, read_errors=7, bypassed=4)
+            evidence = stress.verify_outage("redis", before, date(2030, 6, 1), counts, 3)
+        self.assertEqual(visible.call_count, 2)
+        self.assertEqual(evidence["read_errors"], 2)
+        self.assertEqual(evidence["bypassed"], 2)
+        self.assertEqual(evidence["requeued"], 1)
+
     def test_outage_always_restores_its_own_service(self):
         with (
             patch.object(
